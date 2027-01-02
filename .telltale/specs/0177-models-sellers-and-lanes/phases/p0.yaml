@@ -96,3 +96,15 @@ entries:
   - |-
     a limit on every call: a session with that seller alone would fail when offers are dear
   lean: the average, in lanes
+- n: 8
+  decision: 15
+  grade: ASSUMED
+  class: discovery
+  at: "2027-01-02T19:07:28Z"
+  attempt: 1
+  claim: |-
+    a gateway answers 400 for a model it sells only at another address, and may let only one app in; the call is fine for the next seller, yet the turn stopped
+  evidence: plugins/providers/host/choice.js:12
+  action: departed
+  proposal: |-
+    ASSUMED: the next seller also takes over at once, without retries, when a seller answers 400 that it has no offer for the model, that its models do not support an address (/…), or that it only accepts certain apps; its other refusals of a request (400) stop the turn as today

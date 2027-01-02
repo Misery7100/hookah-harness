@@ -91,6 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Providers:** prices of MartLLM, Wokey, AI Exchange, unused.market and ICE are read every hour. Before, a price that changed within the day was shown a day late.
 
+- **Providers:** a lane goes on with the next seller when one turns a model away at its address or lets only one app in. Before, the turn failed. An error while measuring is now told in plain words.
+
 - **Providers:** when a seller fails at once, small jobs such as naming a session go on with the next one of their lane. Before, they failed.
 
 - A call refused because too little money is left at a provider says so, with what is left and what it needs. Before, it said that the API key is invalid.

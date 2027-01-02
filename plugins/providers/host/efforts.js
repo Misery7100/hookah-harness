@@ -67,8 +67,14 @@ function whyNot(status, answer, key) {
   if (status === 408 || status === 429 || status >= 500) return 'It is busy now. Try again later'
   const { error, message, msg } = answer ?? {}, said = [error?.message, error, message, msg].find((one) => typeof one === 'string' && one.trim() !== '')
   if (status === 404 || said === undefined) return status === 403 ? 'Your key may not use it' : NOT
-  const plain = (key === undefined ? said : said.replaceAll(key, '…')).replace(/\s+/g, ' ').trim()
+  const plain = (key ? said.replaceAll(key, '…') : said).replace(/\s+/g, ' ').trim()
   return `It said: ${plain.length > 140 ? `${plain.slice(0, 140)}…` : plain}`
+}
+
+/** The same of an error as dsh words it, `name API error (400): {…}`; any other stays as it is. */
+export function plainError(message) {
+  const [, status, body] = /API error \((\d{3})\): (\{.*\})\s*$/s.exec(message) ?? []
+  try { return body === undefined ? message : whyNot(Number(status), JSON.parse(body), null) } catch { return message }
 }
 
 /**

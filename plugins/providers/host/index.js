@@ -13,7 +13,7 @@ import { callOf, eventsAfter, subagentAddress } from '../../projects/host/common
 import { foldUsage, usageCost } from '../../projects/host/store.js'
 import { LANES, USUAL, registerLanes, startOf } from './lanes.js'
 import { MARKETS, dollarsFrom, marketsOf, offAt, profileOf, profilesOf } from './markets.js'
-import { findEfforts, hasModel } from './efforts.js'
+import { findEfforts, hasModel, plainError } from './efforts.js'
 import { askTyped, lookFor, openFormats, otherOf, placesOf, readPublished, recordOf, saidNo, suited } from './formats.js'
 import { KINDS, LIMITS, effortEntry, foundOf, indexOf, keyOf, learn, modelsOf, paidOf } from './models.js'
 import { checkOwn, isPlan, listed, priceOf } from './prices.js'
@@ -353,7 +353,7 @@ export function apply(ctx, config = {}) {
     const maxTokens = Math.min(500, Math.max(50, Math.round(learn(work.steps()).mixes[kind].step))), signal = AbortSignal.timeout(90_000)
     // Another text each time: one that was asked before could come out of a cache.
     const message = { id: randomUUID(), role: 'user', content: [{ type: 'text', text: `Write a long plain story about the number ${Math.floor(Math.random() * 1e6)}, without a title.` }], source: { kind: 'user' } }
-    try { await lanes.ask({ ...seller, trial: true }, { messages: [message], maxTokens, signal, ...seller.efforts?.includes('off') && { reasoningEffort: 'off' } }) } catch (error) { throw new Error(signal.aborted ? 'It took more than 90 seconds' : error.message) }
+    try { await lanes.ask({ ...seller, trial: true }, { messages: [message], maxTokens, signal, ...seller.efforts?.includes('off') && { reasoningEffort: 'off' } }) } catch (error) { throw new Error(signal.aborted ? 'It took more than 90 seconds' : plainError(error.message)) }
     await survey()
   }
   let lanes

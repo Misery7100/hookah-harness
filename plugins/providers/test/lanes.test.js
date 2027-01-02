@@ -344,6 +344,12 @@ test('the other lane is told with how much slower it is, and an account that is 
   const refused = choosing()
   refused.pick(model)
   assert.equal(refused.fail(model, 'INVALID_REQUEST', { failure: { code: 'INVALID_REQUEST', message: 'marin has no offer for m' } }).to, 'b')
+  // Nor does one that sells the model at another address, or to one app alone.
+  for (const message of ['Claude models do not support /v1/responses. Please use /v1/messages instead.', 'This endpoint only accepts official clients.']) {
+    const shut = choosing()
+    shut.pick(model)
+    assert.equal(shut.fail(model, 'INVALID_REQUEST', { failure: { code: 'INVALID_REQUEST', message } }).to, 'b')
+  }
 })
 
 test('a lane or a seller chosen in one session is not what all new sessions start with (0177 row 7)', () => {

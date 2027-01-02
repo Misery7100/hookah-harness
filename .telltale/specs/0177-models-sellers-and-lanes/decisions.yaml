@@ -117,8 +117,16 @@ decisions:
 - id: 15
   grade: ASSUMED
   text: |-
-    The next seller also takes over at once, without retries, when a seller answers that it has no offer for the model. Its other refusals of a request (400) stop the turn as today.
+    The next seller also takes over at once, without retries, when a seller answers 400 that it has no offer for the model, that its models do not support an address, or that it only accepts certain apps. Its other refusals of a request (400) stop the turn as today.
   from: p1#4
+  history:
+  - at: "2027-01-02T19:07:28Z"
+    field: text
+    was: |-
+      The next seller also takes over at once, without retries, when a seller answers that it has no offer for the model. Its other refusals of a request (400) stop the turn as today.
+    why: |-
+      a gateway sells Claude only at another address and to one app; the next seller can take the call
+    from: p0#8
 - id: 16
   grade: ASSUMED
   text: |-

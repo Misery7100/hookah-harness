@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { zstdCompressSync } from 'node:zlib'
 import { cut } from '../host/list.js'
 import { MARKETS, rulesFor } from '../host/markets.js'
-import { findEfforts, hasModel, takesLevel } from '../host/efforts.js'
+import { findEfforts, hasModel, plainError, takesLevel } from '../host/efforts.js'
 import { canonical, costOf, effortEntry, foundOf, learn, modelsOf, paidOf, ranked, turnOf } from '../host/models.js'
 
 const choose = (...given) => { const { fast: [fast], cheap: [cheap] } = ranked(...given); return { fast: fast?.key, cheap: cheap?.key } }
@@ -107,6 +107,14 @@ test('a provider is asked for a model it does not list, in the style it has, and
   assert.match((await ask([], { api: 'google-generative-ai' })).why, /cannot be asked/)
   assert.match((await ask([], { baseURL: undefined })).why, /no address/)
   assert.equal(seen.length, 0)
+})
+
+test('an error as dsh words it is told in plain words; any other stays as it is', () => {
+  const said = (status, body) => plainError(`x API error (${status}): ${JSON.stringify(body)}`)
+  assert.equal(said(400, { message: 'Please use /v1/messages instead.', type: 'invalid_request_error' }), 'It said: Please use /v1/messages instead.')
+  assert.equal(said(401, { error: { message: 'bad sk-1' } }), 'The key was refused')
+  assert.equal(said(503, { message: 'x' }), 'It is busy now. Try again later')
+  for (const same of ['x API error (400): {"message":', 'It took long']) assert.equal(plainError(same), same)
 })
 
 test('which Claude models take a level of thinking, however a gateway writes the name', () => {
