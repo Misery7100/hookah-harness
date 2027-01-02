@@ -6,12 +6,14 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { askTyped, lookFor, openFormats, otherOf, placesOf, readPublished, recordOf, routeOf, saidNo } from '../host/formats.js'
+import { askTyped, lookFor as lookForOne, openFormats, othersOf, placesOf, readPublished, recordOf, routeOf, saidNo as saidNoOf, withPart } from '../host/formats.js'
 import { registerLanes } from '../host/lanes.js'
 
 const AT = 'https://gw.example', gw = (ids, more) => ({ baseURL: `${AT}/v1`, api: 'openai-completions', models: ids.map((id) => ({ id })), ...more })
 const claude = (ids, more) => gw(ids, { baseURL: AT, api: 'anthropic-messages', ...more })
-const none = { own: [] }, OPUS = 'claude-opus-5-6'
+const none = { own: [] }, OPUS = 'claude-opus-5-6', GEMINI = 'gemini-4-neon', GOOGLE = 'google-generative-ai'
+const otherOf = (profile) => { const { id, ...at } = othersOf(profile)[0]; return at }
+const lookFor = (profile, record, said, key, fetch, n = 0) => lookForOne(profile, record, said, othersOf(profile)[n], key, fetch), saidNo = (profile, record, said, n = 0) => saidNoOf(profile, record, said, othersOf(profile)[n])
 const short = (places) => Object.fromEntries(places.map(({ id, api, baseURL, models }) => [id, `${api.split('-')[0]} ${baseURL} ${models.join()}`]))
 
 test('each model is asked in the format of its family, and as the owner says before that (rows 1, 7)', () => {
@@ -27,8 +29,48 @@ test('each model is asked in the format of its family, and as the owner says bef
   assert.deepEqual(short(placesOf(gw([OPUS, 'claude-haiku-5-5']), own)), { '': `openai ${AT}/v1 `, a1: `openai https://two.example/v1 ${OPUS}`, other: `anthropic ${AT} claude-haiku-5-5` })
   // The settings went over to the other format at the same address: what was found or removed then was the one they name now.
   assert.deepEqual(short(placesOf(claude([OPUS, 'gpt-6'], { compat: { forceAdaptiveThinking: true } }), found)), { '': `anthropic ${AT} ${OPUS},gpt-6` })
-  for (const profile of [{ models: [] }, gw([OPUS], { api: 'google-generative-ai' }), gw([OPUS], { baseURL: undefined })]) assert.deepEqual(placesOf(profile, found), [])
+  for (const profile of [{ models: [] }, gw([OPUS], { api: GOOGLE }), gw([OPUS], { baseURL: undefined })]) assert.deepEqual(placesOf(profile, found), [])
   assert.deepEqual([otherOf(gw([])).baseURL, otherOf(claude([])).baseURL, otherOf(gw([], { baseURL: `${AT}/api/v1/` })).baseURL], [AT, `${AT}/v1`, `${AT}/api`])
+})
+
+test('Gemini goes out in its own format where the provider has it, beside the two others (0181 rows 1, 2, 3)', () => {
+  const at = { api: GOOGLE, baseURL: `${AT}/v1beta` }, both = { own: [], found: { api: 'anthropic-messages', baseURL: AT }, gemini: { found: at } }, all = [OPUS, 'gpt-6', GEMINI]
+  assert.deepEqual(short(placesOf(gw(all), both)), { '': `openai ${AT}/v1 gpt-6`, other: `anthropic ${AT} ${OPUS}`, gemini: `google ${AT}/v1beta ${GEMINI}` })
+  assert.deepEqual(short(placesOf(claude(all, { compat: { forceAdaptiveThinking: true } }), { own: [], found: { api: 'openai-completions', baseURL: `${AT}/v1` }, gemini: { found: at } })), { '': `anthropic ${AT} ${OPUS}`, other: `openai ${AT}/v1 gpt-6`, gemini: `google ${AT}/v1beta ${GEMINI}` })
+  assert.deepEqual(short(placesOf(gw(all), { ...both, gemini: undefined })), { '': `openai ${AT}/v1 gpt-6,${GEMINI}`, other: `anthropic ${AT} ${OPUS}` }, 'a store from before')
+  assert.deepEqual(short(placesOf(gw(all), { ...both, gemini: { found: at, off: GOOGLE } })), { '': `openai ${AT}/v1 gpt-6,${GEMINI}`, other: `anthropic ${AT} ${OPUS}` }, 'the owner removed it')
+  // What is published counts more than the name, both ways.
+  const said = { [GEMINI]: ['openai-completions', 'anthropic-messages'], odd: [GOOGLE], two: [GOOGLE, 'openai-completions'] }
+  assert.deepEqual(short(placesOf(gw([GEMINI, 'odd', 'two']), { ...none, gemini: { found: at } }, said)), { '': `openai ${AT}/v1 ${GEMINI},two`, gemini: `google ${AT}/v1beta odd` })
+  // An address the owner typed is not judged by what is published for the usual one.
+  assert.equal(short(placesOf(gw([GEMINI]), { ...none, gemini: { found: { api: GOOGLE, baseURL: 'https://two.example/v1beta' } } }, said)).gemini, `google https://two.example/v1beta ${GEMINI}`)
+  assert.deepEqual(othersOf(gw([], { baseURL: `${AT}/v1beta` })).map(({ baseURL }) => baseURL), [`${AT}/v1beta`, `${AT}/v1beta`], "Claude's address stays as it was")
+  // Each part of a record is its own.
+  const record = { own: [], keeps: true, found: both.found, tried: 1, gemini: { found: at } }
+  assert.deepEqual([withPart(record, 'gemini', { off: GOOGLE }), withPart(record, 'other', { off: 'x' })], [{ ...record, gemini: { off: GOOGLE } }, { own: [], keeps: true, gemini: { found: at }, off: 'x' }])
+  assert.deepEqual(routeOf(gw([GEMINI], { compat: { thinkingFormat: 'deepseek' }, cacheRetention: 'long' }), { id: 'gemini', ...at, models: [GEMINI] }, true), { ...at, models: [{ id: GEMINI }] })
+})
+
+test('Gemini\'s format is asked for on its own, with its own address and key header (0181 rows 4, 6)', async () => {
+  const asked = [], server = (serves) => async (url, { headers, body }) => { asked.push([url, headers['x-goog-api-key'] ?? headers.authorization ?? headers['x-api-key'], JSON.parse(body).contents?.[0].role]); return serves(url) ? new Response(url.includes('Generate') ? 'data: {"candidates":[]}\n\n' : 'data: {"choices":[]}\n\n') : new Response('{}', { status: 404 }) }
+  const only = server((url) => url.includes('/v1beta/')), profile = gw([OPUS, 'gpt-6', GEMINI])
+  assert.deepEqual(await lookFor(profile, none, undefined, 'k', only, 1), { found: { api: GOOGLE, baseURL: `${AT}/v1beta` } })
+  assert.deepEqual(asked, [[`${AT}/v1beta/models/${GEMINI}:streamGenerateContent?alt=sse`, 'k', 'user']])
+  assert.match((await lookFor(profile, none, undefined, 'k', server(() => false), 1)).tried.why, /gemini-4-neon is not served in Gemini's format/)
+  assert.equal(await lookFor(gw(['gpt-6']), none, undefined, 'k', only, 1), undefined)
+  // OpenAI's format gains nothing by a model that Gemini's has.
+  assert.equal(await lookFor(claude([OPUS, GEMINI]), { own: [], gemini: { found: { api: GOOGLE, baseURL: `${AT}/v1beta` } } }, undefined, 'k', only), undefined)
+  asked.length = 0
+  await lookFor(gw([`models/${GEMINI}`]), none, undefined, 'k', only, 1)
+  assert.equal(asked[0][0], `${AT}/v1beta/models/${GEMINI}:streamGenerateContent?alt=sse`, 'a name with its folder, as dsh asks it')
+  assert.equal(saidNo(profile, none, { [GEMINI]: ['openai-completions'] }, 1), `By its own list ${GEMINI} is not served in Gemini's format`)
+  // OpenAI's format is not judged by a Gemini model while another one can be asked.
+  asked.length = 0
+  await lookFor(claude([GEMINI, 'gpt-6']), none, undefined, 'k', async (url, { body }) => { asked.push(JSON.parse(body).model); return new Response('data: {"choices":[]}\n\n') })
+  assert.deepEqual(asked, ['gpt-6'])
+  for (const typed of ['https://two.example', 'https://two.example/v1beta/', 'https://two.example/v1']) assert.deepEqual(await askTyped(typed, { models: [GEMINI] }, only), { api: GOOGLE, baseURL: 'https://two.example/v1beta' })
+  assert.deepEqual(await askTyped('https://two.example/v1', { models: [GEMINI] }, server((url) => url.includes('/v1/chat'))), { api: 'openai-completions', baseURL: 'https://two.example/v1' })
+  assert.equal((await askTyped('https://two.example/v1', { models: [GEMINI, 'gpt-6'] }, server(() => true))).api, 'openai-completions', 'not for others')
 })
 
 test('what was said for one address does not count for another (the key goes nowhere else)', () => {
@@ -55,8 +97,8 @@ test('the level of thinking goes by the version of each Claude model (row 7)', (
 
 test('what a provider publishes is read without its key (row 6)', async () => {
   const asked = [], read = (answer, baseURL = `${AT}/v1`) => readPublished(baseURL, async (url, options) => { asked.push([url, options.headers]); return answer() })
-  const rows = [{ model_name: OPUS, supported_endpoint_types: ['openai', 'anthropic'] }, { model_name: 'gpt-6', supported_endpoint_types: ['openai-response', 'image'] }, { model_name: 7 }, null]
-  assert.deepEqual(await read(() => Response.json({ data: rows })), { [OPUS]: ['openai-completions', 'anthropic-messages'], 'gpt-6': ['openai-responses'] })
+  const rows = [{ model_name: OPUS, supported_endpoint_types: ['openai', 'anthropic'] }, { model_name: 'gpt-6', supported_endpoint_types: ['openai-response', 'image'] }, { model_name: GEMINI, supported_endpoint_types: ['gemini'] }, { model_name: 7 }, null]
+  assert.deepEqual(await read(() => Response.json({ data: rows })), { [OPUS]: ['openai-completions', 'anthropic-messages'], 'gpt-6': ['openai-responses'], [GEMINI]: [GOOGLE] })
   assert.deepEqual(asked, [[`${AT}/api/pricing`, undefined]])
   for (const answer of [() => Response.json({ data: [] }), () => Response.json({ data: [{ model_name: 'a' }] }), () => new Response('<html>'), () => new Response('', { status: 401 })]) assert.equal(await read(answer), null)
   for (const answer of [() => { throw new Error('no line') }, () => new Response('', { status: 503 }), () => new Response('', { status: 429 })]) await assert.rejects(read(answer), 'that says nothing, so what it said before counts')
@@ -73,7 +115,7 @@ test('otherwise one model is asked for one word in the other format', async () =
   assert.deepEqual(asked, [[`${AT}/v1/messages`, OPUS], [`${AT}/v1/chat/completions`, 'gpt-6']])
   const { tried: { at, ...tried } } = await look(gw([OPUS]), () => false)
   assert.deepEqual([typeof at, tried], ['number', { why: `${OPUS} is not served in Claude's format`, models: [OPUS] }])
-  assert.deepEqual(await look(gw(['gpt-6']), () => true), {}, 'no model would gain, which says nothing of a later one')
+  assert.deepEqual(await look(gw(['gpt-6']), () => true), undefined, 'no model would gain, which says nothing of a later one')
   // What it publishes of these models is enough; of others it says nothing.
   asked.length = 0
   assert.deepEqual([await look(gw([OPUS]), () => true, { [OPUS]: ['anthropic-messages'] }), await look(gw([OPUS]), () => true, { [OPUS]: ['openai-completions'] })], [{}, {}])
@@ -118,6 +160,8 @@ const inResponses = [{ type: 'response.created', response: { id: 'resp' } }, { t
   { type: 'response.output_item.added', output_index: 1, item: { ...said, content: [] } }, { type: 'response.content_part.added', item_id: 'm1', output_index: 1, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } }, { type: 'response.output_text.delta', item_id: 'm1', output_index: 1, content_index: 0, delta: 'said' }, { type: 'response.output_item.done', output_index: 1, item: said },
   { type: 'response.completed', response: { id: 'resp', status: 'completed', output: [thought, said], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15, input_tokens_details: { cached_tokens: 0 } } } }].map(event).join('')
 
+const inGemini = [{ candidates: [{ content: { role: 'model', parts: [{ text: 'thought', thought: true }] } }] }, { candidates: [{ content: { role: 'model', parts: [{ text: 'said', thoughtSignature: 'c2VhbGVk' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 10, cachedContentTokenCount: 4, candidatesTokenCount: 2, thoughtsTokenCount: 3, totalTokenCount: 15 } }].map((data) => `data: ${JSON.stringify(data)}\n\n`).join('')
+
 const seen = [], steps = []
 let status = 200, onClaude, ctx, formats, records, lanes, listed
 const server = createServer(async (req, res) => {
@@ -127,12 +171,12 @@ const server = createServer(async (req, res) => {
   seen.push({ claude, url: req.url, headers: req.headers, body: JSON.parse(body) })
   if (claude) await onClaude?.()
   if (claude && status !== 200) return res.writeHead(status, { 'content-type': 'application/json' }).end('{"error":{"message":"not here"}}')
-  res.writeHead(200, { 'content-type': 'text/event-stream' }).end(claude ? inClaude : req.url.endsWith('/responses') ? inResponses : inOpenAI)
+  res.writeHead(200, { 'content-type': 'text/event-stream' }).end(req.url.includes('GenerateContent') ? inGemini : claude ? inClaude : req.url.endsWith('/responses') ? inResponses : inOpenAI)
 })
 before(async () => {
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   process.env.FORMATS_TEST_KEY = 'made-up'
-  const baseURL = `http://127.0.0.1:${server.address().port}/v1`, models = [OPUS, 'gpt-6'].map((id) => ({ id, name: id, contextWindow: 100_000, maxTokens: 9000, reasoningEfforts: { low: 'low', high: 'high' } }))
+  const baseURL = `http://127.0.0.1:${server.address().port}/v1`, models = [OPUS, 'gpt-6', GEMINI].map((id) => ({ id, name: id, contextWindow: 100_000, maxTokens: 9000, reasoningEfforts: { low: 'low', high: 'high' } }))
   const profile = { displayName: 'Gateway', api: 'openai-completions', baseURL, apiKeyEnv: 'FORMATS_TEST_KEY', models }
   records = { own: [], found: otherOf(profile) }
   ctx = new Context()
@@ -223,6 +267,19 @@ test('GPT at an address of its own in Responses: its thinking shows, and goes ba
   assert.deepEqual(seen.map(({ url, body }) => [url, body.reasoning?.effort, body.reasoning?.summary]), Array(2).fill(['/v1/responses', 'high', 'auto']))
   assert.ok(JSON.stringify(seen[1].body.input).includes('sealed'))
   records.own = []
+  formats.sync()
+})
+
+test('Gemini in its own format: its thinking shows and goes back signed, its level and cached tokens count (0181)', async () => {
+  records.gemini = { found: { api: GOOGLE, baseURL: `${records.found.baseURL}/v1beta` } }
+  formats.sync()
+  const first = await call('gw', GEMINI, [user('one')])
+  assert.deepEqual(first.message.content.map(({ type, text }) => [type, text]), [['reasoning', 'thought'], ['text', 'said']])
+  await call('gw', GEMINI, [user('one'), first.message, user('two')])
+  assert.deepEqual(seen.map(({ url, headers, body }) => [url, headers['x-goog-api-key'], body.generationConfig.thinkingConfig]), Array(2).fill([`/v1beta/models/${GEMINI}:streamGenerateContent?alt=sse`, 'made-up', { includeThoughts: true, thinkingLevel: 'HIGH' }]))
+  assert.ok(JSON.stringify(seen[1].body.contents).includes('c2VhbGVk'))
+  assert.deepEqual(steps.map(({ provider, cached }) => [provider, cached]), [['gw', 4], ['gw', 4]])
+  delete records.gemini
   formats.sync()
 })
 

@@ -1,32 +1,51 @@
-/** One provider, several formats (0180): which of its models is asked how and where, and the routes of dsh that do it. */
-import { NOT, hasModel, isClaude, takesLevel } from './efforts.js'
+/** One provider, several formats (0180, 0181): which of its models is asked how and where, and the routes of dsh that do it. */
+import { NOT, hasModel, isClaude, isGemini, takesLevel } from './efforts.js'
 import { page } from './hours.js'
 
 /** What the id of a route of ours starts with; the provider in dsh's settings and the place follow. */
 export const ROUTE = 'hookah-format:'
-const CLAUDE = 'anthropic-messages', OPENAI = 'openai-completions', RESPONSES = 'openai-responses'
+const CLAUDE = 'anthropic-messages', OPENAI = 'openai-completions', RESPONSES = 'openai-responses', GEMINI = 'google-generative-ai'
 /** By the word a gateway uses for a format, what dsh calls it. */
-const WORDS = { openai: OPENAI, 'openai-response': RESPONSES, anthropic: CLAUDE }
+const WORDS = { openai: OPENAI, 'openai-response': RESPONSES, anthropic: CLAUDE, gemini: GEMINI }
 /** How long a format that is not served is left alone. */
 const DOWN_MS = 10 * 60_000, MOST_MODELS = 5000
 /** How long an address is waited for while somebody looks at the dialog. */
 const PATIENCE_MS = 30_000
 
-const nameOf = (api) => api === CLAUDE ? "Claude's" : "OpenAI's"
-const kindOf = (api) => api === CLAUDE ? 'claude' : api?.startsWith?.('openai-') ? 'openai' : undefined
+export const nameOf = (api) => api === CLAUDE ? "Claude's" : api === GEMINI ? "Gemini's" : "OpenAI's"
+const kindOf = (api) => api === CLAUDE ? 'claude' : api === GEMINI ? 'gemini' : api?.startsWith?.('openai-') ? 'openai' : undefined
 const trimmed = (baseURL) => baseURL.replace(/\/+$/, '')
 /** The address as calls in Anthropic's format need it: they add /v1 themselves. */
 const plain = (baseURL) => trimmed(baseURL).replace(/\/v1$/, '')
+/** The address as calls in Gemini's format need it. */
+const beta = (baseURL) => `${trimmed(baseURL).replace(/\/v1(beta)?$/, '')}/v1beta`
 
-/** The other format a provider could have beside the one of dsh's settings; undefined where there is no address, or a format of a third kind. */
-export function otherOf({ baseURL, api } = {}) {
-  if (typeof baseURL !== 'string' || URL.parse(baseURL) === null) return undefined
+/**
+ * The formats a provider could have beside the one of dsh's settings, `[{ id, api, baseURL }]` with the id of their place: 'other' is Claude's or
+ * OpenAI's, 'gemini' is Gemini's. None where there is no address, or the settings are in a format of another kind.
+ */
+export function othersOf({ baseURL, api } = {}) {
   const kind = kindOf(api)
-  return kind === 'openai' ? { api: CLAUDE, baseURL: plain(baseURL) } : kind === 'claude' ? { api: OPENAI, baseURL: `${plain(baseURL)}/v1` } : undefined
+  if (typeof baseURL !== 'string' || URL.parse(baseURL) === null || !['openai', 'claude'].includes(kind)) return []
+  const at = plain(baseURL)
+  return [{ id: 'other', ...kind === 'openai' ? { api: CLAUDE, baseURL: at } : { api: OPENAI, baseURL: `${at}/v1` } }, { id: 'gemini', api: GEMINI, baseURL: beta(baseURL) }]
+}
+
+/** What a record says of one further format, `{ found?, off?, tried? }`; of 'other' it stands in the record itself (0181 row 3). */
+export const partOf = (record, id) => id === 'other' ? record : record[id] ?? {}
+/** The record with that of one format in place of what it said. */
+export function withPart(record, id, part) {
+  if (id !== 'other') return { ...record, [id]: part }
+  const { found, off, tried, ...rest } = record
+  return { ...rest, ...part }
 }
 
 /** What is kept of a provider's formats, as far as it was said for the address that stands in dsh's settings now (0180 5.1). */
 export const recordOf = (kept, profile) => kept?.at === profile?.baseURL ? { own: [], ...kept } : { own: [] }
+
+/** Whether a model is better asked in a further format than as the settings (`set`) say: one of its family, or one that the provider has in no format that comes before this one. */
+const suits = (id, { api }, set, said) => (api === GEMINI ? isGemini(id) : isClaude(id) === (api === CLAUDE))
+  || (Object.hasOwn(said ?? {}, id) && said[id].includes(api) && !said[id].some((one) => api === GEMINI ? kindOf(one) !== 'gemini' : kindOf(one) === kindOf(set)))
 
 /**
  * The places a provider's models are asked at, `[{ id, api, baseURL, models, quiet? }]`: the one of dsh's settings first, with the id '',
@@ -34,16 +53,21 @@ export const recordOf = (kept, profile) => kept?.at === profile?.baseURL ? { own
  * @param said the formats of each model as the provider publishes them, or nothing.
  */
 export function placesOf(profile, record, said) {
-  const { baseURL, api, models = [], compat } = profile, other = otherOf(profile), left = new Set(models.map(({ id }) => id))
-  if (other === undefined) return []
+  const { baseURL, api, models = [], compat } = profile, others = othersOf(profile), left = new Set(models.map(({ id }) => id))
+  if (others.length === 0) return []
   const take = (wanted) => { const got = [...left].filter(wanted); for (const id of got) left.delete(id); return got }
   const places = record.own.map(({ models: named, ...one }) => ({ ...one, models: take((id) => named.includes(id)) }))
-  if (record.off !== other.api) {
-    const found = record.found?.api === other.api ? record.found : undefined, serves = (id) => Object.hasOwn(said ?? {}, id) ? said[id].includes(other.api) : found !== undefined
-    const suits = (id) => isClaude(id) === (other.api === CLAUDE) || (Object.hasOwn(said ?? {}, id) && !said[id].some((one) => kindOf(one) === kindOf(api)))
-    const got = take((id) => serves(id) && suits(id))
-    if (got.length > 0) places.push({ id: 'other', ...found ?? other, models: got })
+  // Gemini's takes its models first: of what is left the other format takes all that is Claude's, or all that is not.
+  const beside = []
+  for (const { id: place, ...other } of others.toReversed()) {
+    const { found: shown, off } = partOf(record, place), found = shown?.api === other.api ? shown : undefined
+    if (off === other.api) continue
+    // What is published holds for the usual address, not for one the owner typed.
+    const typed = found !== undefined && found.baseURL !== other.baseURL, serves = (id) => !typed && Object.hasOwn(said ?? {}, id) ? said[id].includes(other.api) : found !== undefined
+    const got = take((id) => serves(id) && suits(id, other, api, said))
+    if (got.length > 0) beside.unshift({ id: place, ...found ?? other, models: got })
   }
+  places.push(...beside)
   const flags = new Map(models.map(({ id, compat: own }) => [id, own?.forceAdaptiveThinking]))
   const quiet = api === CLAUDE && compat?.forceAdaptiveThinking !== false ? take((id) => isClaude(id) && flags.get(id) === undefined && takesLevel(id) !== (compat?.forceAdaptiveThinking === true)) : []
   return [{ id: '', api, baseURL, models: [...left] }, ...quiet.length > 0 ? [{ id: 'level', api, baseURL, models: quiet, quiet: true }] : [], ...places]
@@ -80,25 +104,28 @@ export async function readPublished(baseURL, fetch) {
   return Object.keys(said).length > 0 ? said : null
 }
 
-/** The models the other format is for: those of its family that no entry of the owner has. */
-export const suited = (profile, { own }) => { const other = otherOf(profile); return profile.models.map(({ id }) => id).filter((id) => isClaude(id) === (other.api === CLAUDE) && !own.some(({ models }) => models.includes(id))) }
+/** The models that would gain by one of `othersOf`: those it suits, without the ones that an entry of the owner or Gemini's format has. Gemini models come last, as they have a format of their own. */
+export function suited(profile, record, said, other) {
+  const had = placesOf(profile, record, said).filter(({ id }) => id !== other.id && !['', 'level', 'other'].includes(id)).flatMap(({ models }) => models)
+  return profile.models.map(({ id }) => id).filter((id) => suits(id, other, profile.api, said) && !had.includes(id)).sort((a, b) => isGemini(a) - isGemini(b))
+}
 
-/** Where a provider publishes that none of the models that would gain by the other format has it: that, in words. */
-export function saidNo(profile, record, said) {
-  const { api } = otherOf(profile), wanted = suited(profile, record)
-  if (wanted.length === 0 || !wanted.every((id) => Object.hasOwn(said ?? {}, id) && !said[id].includes(api))) return undefined
-  return `By its own list ${wanted.length === 1 ? `${wanted[0]} is` : 'its models are'} not served in ${nameOf(api)} format`
+/** Where a provider publishes that none of the models that would gain by a format has it: that, in words. */
+export function saidNo(profile, record, said, other) {
+  const wanted = suited(profile, record, said, other)
+  if (wanted.length === 0 || !wanted.every((id) => Object.hasOwn(said ?? {}, id) && !said[id].includes(other.api))) return undefined
+  return `By its own list ${wanted.length === 1 ? `${wanted[0]} is` : 'its models are'} not served in ${nameOf(other.api)} format`
 }
 
 /**
- * Whether a provider has the other format, for the models that would gain by it: by what it publishes, else by one word of one of them.
- * @returns what goes into its record, `{ found }`, `{ tried }` with the models that holds for, or nothing. Throws where that is not known now, such as of a busy server.
+ * Whether a provider has one of `othersOf`, for the models that would gain by it: by what it publishes, else by one word of one of them.
+ * @returns what goes into the format's part of the record, `{ found }`, `{ tried }` with the models that holds for, or `{}` where the published list says it; undefined where no model would gain. Throws where that is not known now, such as of a busy server.
  */
-export async function lookFor(profile, record, said, key, fetch) {
-  const other = otherOf(profile), wanted = suited(profile, record), ask = (at, model) => hasModel({ ...at, key, model, headers: profile.headers, patience: PATIENCE_MS }, fetch)
-  if (wanted.length === 0) return {}
+export async function lookFor(profile, record, said, { id: place, ...other }, key, fetch) {
+  const wanted = suited(profile, record, said, { id: place, ...other }), before = partOf(record, place).found, ask = (at, model) => hasModel({ ...at, key, model, headers: profile.headers, patience: PATIENCE_MS }, fetch)
+  if (wanted.length === 0) return undefined
   // An address the owner gave this format is asked, whatever is published for the usual one, and stays theirs whatever it answers.
-  const typed = record.found?.api === other.api && record.found.baseURL !== other.baseURL ? record.found : undefined
+  const typed = before?.api === other.api && before.baseURL !== other.baseURL ? before : undefined
   if (typed !== undefined) {
     const { has, why } = await ask(typed, wanted[0])
     if (!has) throw new Error(`${why}, asked for ${wanted[0]} at ${typed.baseURL}`)
@@ -118,9 +145,10 @@ const isGpt = (id) => /(^|\/)(gpt-|o\d|codex)/i.test(id)
  */
 export async function askTyped(typed, { api: set, key, models, headers }, fetch) {
   const [model] = models, styles = [...new Set([...models.every(isGpt) ? [RESPONSES] : [], kindOf(set) === 'openai' ? set : OPENAI, OPENAI])]
+  const gemini = models.every(isGemini) ? [[GEMINI, beta(typed)]] : []
   const ways = [[CLAUDE, plain(typed)], ...styles.flatMap((api) => [...new Set([trimmed(typed), `${plain(typed)}/v1`])].map((at) => [api, at]))]
   let first
-  for (const [api, baseURL] of isClaude(model) ? ways : [...ways.slice(1), ways[0]]) {
+  for (const [api, baseURL] of isClaude(model) ? ways : [...gemini, ...ways.slice(1), ways[0]]) {
     const { has, why, unsure } = await hasModel({ baseURL, api, key, model, headers, patience: PATIENCE_MS }, fetch)
     if (has) return { api, baseURL }
     // A busy or silent server says nothing of its formats, and the next one would be taken for good.

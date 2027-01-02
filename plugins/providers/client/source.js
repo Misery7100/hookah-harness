@@ -23,7 +23,7 @@ export const placesOf = (source, provider) => source.get()?.providers?.find(({ i
  * now stays as it is, and its line offers it again. Nobody waits for it: the models are there already.
  */
 export async function lookAt(source, providers) {
-  for (const one of new Set(providers)) { const { looks, tried, off } = source.get()?.providers?.find(({ id }) => id === one)?.formats ?? {}; if (looks && !tried && !off) try { await source.send('look', { provider: one }) } catch {} }
+  for (const one of new Set(providers)) { const places = source.get()?.providers?.find(({ id }) => id === one)?.formats?.looks.flatMap(({ id, tried, off }) => tried || off ? [] : [id]) ?? []; if (places.length > 0) try { await source.send('look', { provider: one, places }) } catch {} }
 }
 
 /** Every model with its sellers, read while somebody looks at it. */

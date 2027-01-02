@@ -1,0 +1,45 @@
+# telltale: the log of phase 1 of spec 0181: each departure, choice and close-out, in order.
+# Written only by the telltale command (telltale log plan|add|note, from the Claude Code plugin
+# github.com/morzecrew/telltale); never edit this file by hand.
+spec: 181
+phase: 1
+entries:
+- n: 1
+  at: "2027-01-02T19:32:05Z"
+  plan: |-
+    formats.js: othersOf/partOf/withPart in place of otherOf, Gemini place, suited/saidNo/lookFor per format, askTyped (rows 1, 2, 3, 6). efforts.js: one word in Gemini's format, isGemini (row 4). index.js: formatsOf gives looks as a list, look/address/unplace per place (rows 3, 4). client: a line per missing format, names, lookAt (row 5). Tests, README, CHANGELOG. Not settled by the spec: whether the button of a line asks for all formats or its own; a press must not bring back a format the owner removed, so I lean to its own.
+- n: 2
+  decision: 5
+  grade: ASSUMED
+  class: spec-gap
+  at: "2027-01-02T19:34:01Z"
+  attempt: 1
+  claim: |-
+    one button that asks for all formats at once would bring back a format the owner had removed
+  evidence: plugins/providers/client/Formats.jsx:73
+  action: departed
+  proposal: |-
+    ASSUMED: The page has a line for each format not found yet: 'You removed Gemini's format', 'It does not have Gemini's format' with why, or 'It does not say if it has Gemini's format'. Its button asks for that format alone; Check again, shown when no line is left, asks for all.
+  options:
+  - |-
+    one button for all: fewer presses, and a removed format comes back unasked
+  lean: a button for each format
+- n: 3
+  decision: unlisted
+  grade: UNLISTED
+  class: spec-gap
+  at: "2027-01-02T19:40:10Z"
+  attempt: 1
+  claim: |-
+    checking a model by name asks Gemini's format too, for a provider set up in it and for Google's own host; before it said its API cannot be asked from here
+  evidence: plugins/providers/host/efforts.js:53
+  action: decided
+  proposal: |-
+    ASSUMED: A model is checked by name with one word in Gemini's format as well, where the provider is set up in it or is Google's own host.
+  options:
+  - |-
+    leave such providers unchecked: no call, and a wrong name is found out in a session
+  lean: check them as all others
+- n: 4
+  at: "2027-01-02T19:40:10Z"
+  review: "14 findings: 12 fixed, 1 logged (p1#3), 1 already logged (p1#2)"

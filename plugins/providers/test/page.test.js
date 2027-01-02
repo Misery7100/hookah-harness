@@ -140,9 +140,9 @@ test('the cache of an hour stands in dsh\'s settings where these are in Claude\'
 })
 
 test('after models were added a provider is asked once for its other format, and only where that is open (0180)', async () => {
-  const sent = [], providers = [{ id: 'open', formats: { looks: true } }, { id: 'tried', formats: { looks: true, tried: { why: 'x' } } }, { id: 'known', formats: { looks: false } }, { id: 'off', formats: { looks: true, off: true } }, { id: 'none' }]
-  await lookAt({ get: () => ({ providers }), send: async (path, { provider }) => { sent.push([path, provider]); throw new Error('busy') } }, ['open', 'open', 'tried', 'known', 'off', 'none', 'gone'])
-  assert.deepEqual(sent, [['look', 'open']])
+  const sent = [], providers = [{ id: 'open', formats: { looks: [{ id: 'other', off: true }, { id: 'gemini' }] } }, { id: 'tried', formats: { looks: [{ id: 'other', tried: { why: 'x' } }] } }, { id: 'known', formats: { looks: [] } }, { id: 'none' }]
+  await lookAt({ get: () => ({ providers }), send: async (path, { provider, places }) => { sent.push([path, provider, ...places]); throw new Error('busy') } }, ['open', 'open', 'tried', 'known', 'none', 'gone'])
+  assert.deepEqual(sent, [['look', 'open', 'gemini']], 'one that was removed stays so')
   await lookAt({ get: () => undefined }, ['open'])
 })
 
@@ -307,7 +307,7 @@ test('a provider is removed, and the page stands it that its row goes while the 
 test('the formats of a provider: a line each, its menu, an address by hand, and the cache of an hour (0180, board 1A)', async () => {
   const dsh = dshStub({ providers: { gw: { baseURL: 'https://gw.example/v1', api: 'openai-completions', models: [{ id: 'gpt-6' }, { id: 'claude-opus-5-6' }] } } })
   const first = { id: '', api: 'openai-completions', baseURL: 'https://gw.example/v1', models: [{ id: 'gpt-6', name: 'GPT-6' }] }, other = { id: 'other', api: 'anthropic-messages', baseURL: 'https://gw.example', models: [{ id: 'claude-opus-5-6', name: 'Opus' }] }
-  const line = { id: 'gw', name: 'Marin', usual: 'Marin', left: { state: 'unknown' }, models: [], formats: { places: [first, other], looks: false, keeps: false } }
+  const line = { id: 'gw', name: 'Marin', usual: 'Marin', left: { state: 'unknown' }, models: [], formats: { places: [first, other], looks: [], keeps: false } }
   const page = open(dsh, { facts: { models: [], mixes: kinds(MIX) }, lines: [line], questions: { ping: ({ place }) => place === '' ? {} : { why: 'It has no model with this name' } } })
   nodes(page.tree).find((n) => n.props.role === 'tab' && textOf(n) === 'Providers').props.onClick(); page.render()
   await page.press('Marin')
@@ -341,14 +341,14 @@ test('the formats of a provider: a line each, its menu, an address by hand, and 
   other.down = { at: Date.now() - 600_000, why: 'x' }; page.render()
   assert.match(page.text(), /Not served 10 min ago\. Opus is asked in OpenAI's format until it is.*Try again/)
   assert.ok(page.items('More about the Claude format of Marin').some((n) => textOf(n).startsWith('Change address')), 'a dead address can be changed')
-  line.formats = { places: [other], looks: false, keeps: false }; other.down = undefined; page.render()
+  line.formats = { places: [other], looks: [], keeps: false }; other.down = undefined; page.render()
   assert.match(page.text(), /Claude ?Opus ?https/)
-  line.formats = { places: [first], looks: true, off: true, keeps: false }; page.render()
-  assert.match(page.text(), /You removed the other format.*Look for others/)
-  line.formats = { places: [{ ...first, models: [...first.models, ...other.models] }], looks: true, keeps: false }; page.render()
-  assert.match(page.text(), /GPT-6, Opus.*It does not say which formats it has.*Look for others/)
-  line.formats.tried = { at: Date.now(), why: "claude-opus-5-6 is not served in Claude's format" }; page.render()
-  assert.match(page.text(), /Only one format works.*not served in Claude's format\. The thinking of Claude does not show this way\. Asked/)
+  line.formats = { places: [first], looks: [{ id: 'gemini', api: 'google-generative-ai', off: true }], keeps: false }; page.render()
+  assert.match(page.text(), /You removed Gemini's format.*Look for it/)
+  line.formats = { places: [{ ...first, models: [...first.models, ...other.models] }], looks: [{ id: 'other', api: 'anthropic-messages' }], keeps: false }; page.render()
+  assert.match(page.text(), /GPT-6, Opus.*It does not say if it has Claude's format.*Look for it/)
+  line.formats.looks[0].tried = { at: Date.now(), why: "claude-opus-5-6 is not served in Claude's format" }; page.render()
+  assert.match(page.text(), /It does not have Claude's format.*not served in Claude's format\. The thinking of Claude does not show this way\. Asked/)
   assert.equal(page.all('Keep Claude').length, 0)
   page.stop()
 })

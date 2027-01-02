@@ -1,4 +1,4 @@
-// What stands under a provider of the formats its models are asked in (0180, board 1A).
+// What stands under a provider of the formats its models are asked in (0180, board 1A; 0181).
 import { useState } from 'react'
 import { IconPlusOutlineRegular, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { About, Button, Dialog, Failed, Field, Row } from '../../../kit/kit.jsx'
@@ -10,8 +10,8 @@ import { ago } from './say.js'
 import { question } from './source.js'
 
 const CLAUDE = 'anthropic-messages', NAMED = 4
-export const formatName = api => api === CLAUDE ? 'Claude' : 'OpenAI'
-const HOW = "Claude models are asked in Claude's format, because only there do their thinking, their level and their cache work fully. All others are asked in OpenAI's. An address you add counts before that. The key, the balance, the prices and the sessions stay with this one provider."
+export const formatName = api => api === CLAUDE ? 'Claude' : api === 'google-generative-ai' ? 'Gemini' : 'OpenAI'
+const HOW = "Claude models are asked in Claude's format, because only there do their thinking, their level and their cache work fully. Gemini models are asked in Gemini's where the provider has it, and all others in OpenAI's. An address you add counts before that. The key, the balance, the prices and the sessions stay with this one provider."
 
 /** The models of one format in a line: by name, as long as it stays one. */
 export const whoText = (models, whole) => whole && models.length > 2 ? `All ${models.length} models` : models.length <= NAMED ? models.map(({ name }) => name).join(', ') : `${models.slice(0, NAMED).map(({ name }) => name).join(', ')} and ${models.length - NAMED} more`
@@ -33,7 +33,7 @@ function AddressDialog({ provider, place, source, onClose }) {
 }
 
 function Format({ provider, place, can, source, onChange, advanced, back }) {
-  const { places } = provider.formats, whole = places.length === 1, rest = formatName(provider.formats.places.find(({ id }) => id === '')?.api ?? (place.api === CLAUDE ? '' : CLAUDE)), name = `${formatName(place.api)}${place.api === 'openai-responses' ? ' Responses' : ''}`, [state, run] = useRun(), [said, setSaid] = useState(undefined)
+  const { places } = provider.formats, whole = places.length === 1, rest = formatName(provider.formats.api), then = formatName(place.id === 'gemini' ? places.find(({ id, api }) => id === 'other' && api !== CLAUDE)?.api ?? provider.formats.api : provider.formats.api), name = `${formatName(place.api)}${place.api === 'openai-responses' ? ' Responses' : ''}`, [state, run] = useRun(), [said, setSaid] = useState(undefined)
   const check = () => run('check', async () => {
     setSaid(undefined)
     const { why } = await question('ping', { provider: provider.id, place: place.id })
@@ -53,24 +53,27 @@ function Format({ provider, place, can, source, onChange, advanced, back }) {
       place.id === '' ? { id: 'advanced', label: 'Change the address…', hint: "On dsh's own page", run: advanced } : { id: 'change', label: 'Change address and models…', run: onChange },
       { id: 'check', label: 'Check it', hint: 'One word, less than a cent', run: check },
       'line',
-      place.id !== '' && { id: 'remove', label: 'Remove', hint: place.id === 'other' ? `Its models go back to ${rest}'s format` : 'Its models are asked like the others again', danger: true, run: remove },
+      place.id !== '' && { id: 'remove', label: 'Remove', hint: !/^a\d/.test(place.id) ? `Its models go back to ${then}'s format` : 'Its models are asked like the others again', danger: true, run: remove },
     ]} />}
   </div>{state.error && <Failed>{state.error}</Failed>}</>
 }
 
 export function Formats({ provider, source, dsh, row, can, advanced, onGone }) {
-  const { places, tried, off, looks, keeps } = provider.formats
+  const { places, looks, keeps } = provider.formats
   const [dialog, setDialog] = useState(undefined), [state, run] = useRun(), busy = state.busy !== undefined
   // A button that goes away with what it did leaves the keyboard nowhere.
   const back = () => setTimeout(() => { if (document.activeElement === document.body) onGone() })
-  const look = () => run('look', async () => { await source.send('look', { provider: provider.id }); back() })
+  // What one format has shown is kept also when another one did not answer.
+  const look = id => run(id ?? 'look', async () => { try { await source.send('look', { provider: provider.id, ...id && { places: [id] } }) } catch (error) { await source.load(); throw error } back() })
   // dsh's settings have this where Claude's is the format they name; beside them it is Hookah's own.
   const kept = cacheKept(dsh, row), keep = on => { if (!busy) run('keep', () => kept === undefined ? source.send('keeps', { provider: provider.id, on }) : keepCache(dsh, row, on)) }
   return <section aria-label={`Formats of ${provider.name}`}>
     <div className="hui-pv-formats"><span>Formats<About of="Formats">{HOW}</About></span>
-      {can && !looks && <Act kind="quiet" busy={busy} onClick={look}>{state.busy === 'look' ? 'Asking…' : 'Check again'}</Act>}</div>
+      {can && looks.length === 0 && <Act kind="quiet" busy={busy} onClick={() => look()}>{state.busy === 'look' ? 'Asking…' : 'Check again'}</Act>}</div>
     {places.map(place => <Format key={place.id} provider={provider} place={place} can={can} source={source} advanced={advanced} back={back} onChange={() => setDialog({ place })} />)}
-    {looks && <Row title={off ? 'You removed the other format' : tried ? 'Only one format works' : 'It does not say which formats it has'} hint={tried ? `${tried.why}.${places[0].api === CLAUDE ? '' : ' The thinking of Claude does not show this way.'} Asked ${ago(tried.at)}.` : `Hookah can ask for one word in ${places[0].api === CLAUDE ? "OpenAI's" : "Claude's"}. Less than a cent.`}>{can && <Act busy={busy} onClick={look}>{state.busy === 'look' ? 'Asking…' : tried ? 'Check again' : 'Look for others'}</Act>}</Row>}
+    {looks.map(({ id, api, off, tried }) => { const its = `${formatName(api)}'s format`
+      return <Row key={id} title={off ? `You removed ${its}` : tried ? `It does not have ${its}` : `It does not say if it has ${its}`} hint={tried ? `${tried.why}.${api === CLAUDE ? ' The thinking of Claude does not show this way.' : ''} Asked ${ago(tried.at)}.` : 'Hookah can ask for one word in it. Less than a cent.'}>
+        {can && <Act busy={busy} onClick={() => look(id)}>{state.busy === id ? 'Asking…' : tried ? 'Check again' : 'Look for it'}</Act>}</Row> })}
     {can && <Button kind="quiet" className="hui-pv-plus" icon={<IconPlusOutlineRegular />} aria-haspopup="dialog" onClick={() => setDialog({})}>Add an address</Button>}
     {places.some(({ api, models }) => api === CLAUDE && models.some(({ id }) => /claude/i.test(id))) && <Row title="Keep Claude's cache for an hour" hint="Instead of 5 minutes. Some providers charge more to write it."><Switch label="Keep Claude's cache for an hour" checked={kept ?? keeps} disabled={!can} onChange={keep} /></Row>}
     {state.error && <Failed>{state.error}</Failed>}

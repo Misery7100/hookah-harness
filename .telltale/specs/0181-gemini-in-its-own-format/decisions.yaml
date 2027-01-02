@@ -1,0 +1,54 @@
+# telltale: the graded decision rows of spec 0181. Written only by the telltale command
+# (telltale row add|grade|amend|decline, from the Claude Code plugin github.com/morzecrew/telltale);
+# never edit this file by hand. LOCKED: code that contradicts the row halts the builder, who
+# asks the owner. ASSUMED: depart if building proves it wrong, and log it. OPEN: decide, and log it.
+spec: 181
+decisions:
+- id: 1
+  grade: ASSUMED
+  text: |-
+    A model whose name has 'gemini' is asked in google-generative-ai at <address without /v1 or /v1beta>/v1beta, in the place 'gemini' of its provider, where the provider publishes the word gemini for it or a look has found the format. A model published in Gemini's format alone goes there whatever its name. Everywhere else it is asked as before.
+  paths:
+  - plugins/providers/host/formats.js
+- id: 2
+  grade: ASSUMED
+  text: |-
+    Only a provider whose settings are in Claude's or an OpenAI format can have Gemini's beside it. One set up in Gemini's format has no further ones.
+  paths:
+  - plugins/providers/host/formats.js
+- id: 3
+  grade: ASSUMED
+  text: |-
+    The record of a provider's formats keeps found, off and tried of Gemini's under gemini; those of the other format stay at the top, so a store from before is read as it was.
+  paths:
+  - "plugins/providers/host/**"
+- id: 4
+  grade: ASSUMED
+  text: |-
+    A look asks every format that models of the provider would gain by, each with one word of one model and the key in x-goog-api-key for Gemini's. What one has shown is kept also when another one failed, and then the failure is said.
+  paths:
+  - "plugins/providers/host/**"
+- id: 5
+  grade: ASSUMED
+  text: |-
+    The page has a line for each format not found yet: 'You removed Gemini's format', 'It does not have Gemini's format' with why, or 'It does not say if it has Gemini's format'. Its button asks for that format alone; Check again, shown when no line is left, asks for all.
+  paths:
+  - "plugins/providers/client/**"
+  history:
+  - at: "2027-01-02T19:40:10Z"
+    field: text
+    was: |-
+      The page has a line for each format not found yet: 'You removed Gemini's format', 'It does not have Gemini's format' with why, or 'It does not say if it has Gemini's format'. Its button asks for all formats at once.
+    why: one button for all would bring back a format the owner had removed
+    from: p1#2
+- id: 6
+  grade: ASSUMED
+  text: |-
+    An address the owner types for models that are all Gemini is asked in Gemini's format first, then in the others.
+  paths:
+  - plugins/providers/host/formats.js
+- id: 7
+  grade: ASSUMED
+  text: |-
+    A model is checked by name with one word in Gemini's format as well, where the provider is set up in it or is Google's own host.
+  from: p1#3

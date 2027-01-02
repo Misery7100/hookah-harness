@@ -50,6 +50,7 @@ const bearer = (key) => key && { authorization: `Bearer ${key}` }
 const ASKS = {
   'openai-completions': ['/chat/completions', bearer, (model) => ({ model, stream: true, messages: [{ role: 'user', content: ASK }] }), ({ choices }) => Array.isArray(choices)],
   'openai-responses': ['/responses', bearer, (model) => ({ model, stream: true, input: ASK, store: false }), ({ type, output }) => String(type).startsWith('response.') || Array.isArray(output)],
+  'google-generative-ai': ['/models/{model}:streamGenerateContent?alt=sse', (key) => key && { 'x-goog-api-key': key }, () => ({ contents: [{ role: 'user', parts: [{ text: ASK }] }] }), ({ candidates, usageMetadata }) => Array.isArray(candidates) || usageMetadata !== undefined],
   'anthropic-messages': ['/v1/messages', (key) => ({ 'anthropic-version': '2023-06-01', ...key && { 'x-api-key': key } }), (model) => ({ model, stream: true, max_tokens: 16, messages: [{ role: 'user', content: ASK }] }), ({ type, content }) => type === 'message_start' || Array.isArray(content)],
 }
 export const NOT = 'It has no model with this name'
@@ -57,6 +58,7 @@ export const NOT = 'It has no model with this name'
 const styleAt = (host) => /(^|\.)anthropic\.com$/.test(host) ? 'anthropic-messages' : /(^|\.)googleapis\.com$/.test(host) ? 'google-generative-ai' : 'openai-completions'
 
 export const isClaude = (id) => /claude/i.test(id)
+export const isGemini = (id) => /gemini/i.test(id)
 /** Claude 4.6 and later, with the family before the number as Anthropic writes it, or after it as some gateways do. */
 export const takesLevel = (id) => { const [, major, minor = 0] = /claude-(?:[a-z]+-)?(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)/i.exec(id) ?? []; return major > 4 || (+major === 4 && minor >= 6) }
 
@@ -92,7 +94,7 @@ export async function hasModel({ baseURL, api, key, model, headers, patience = 6
     const [path, auth, body, isAnswer] = ASKS[style]
     let status, answer
     try {
-      const response = await fetch(`${baseURL.replace(/\/+$/, '')}${path}`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(patience), headers: { ...headers, 'content-type': 'application/json', ...auth(key) }, body: JSON.stringify(body(model)) })
+      const response = await fetch(`${baseURL.replace(/\/+$/, '')}${path.replace('{model}', () => model.replace(/^models\//, '').split('/').map(encodeURIComponent).join('/'))}`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(patience), headers: { ...headers, 'content-type': 'application/json', ...auth(key) }, body: JSON.stringify(body(model)) })
       status = response.status
       const text = await response.text()
       try { answer = JSON.parse(/^data:\s*(\{.*)$/m.exec(text)?.[1] ?? text) } catch {}

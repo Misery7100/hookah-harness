@@ -896,10 +896,10 @@ test('formats: published ones at once, others when asked, an address by hand; th
 
   // The one that tells nothing is asked: first it has no other format, then it has.
   sent.length = 0
-  assert.match(line(await b.call('look', { provider: 'mute' }), 'mute').formats.tried.why, /not served in Claude's format/)
+  assert.match(line(await b.call('look', { provider: 'mute' }), 'mute').formats.looks[0].tried.why, /not served in Claude's format/)
   claude = true
   const found = await b.call('look', { provider: 'mute' })
-  assert.deepEqual([places(found, 'mute')[1], line(found, 'mute').formats.tried], [['other', 'anthropic', 'https://mute.example', 'Opus'], undefined])
+  assert.deepEqual([places(found, 'mute')[1], line(found, 'mute').formats.looks], [['other', 'anthropic', 'https://mute.example', 'Opus'], []])
   assert.deepEqual(sent.filter(([, , model]) => model), Array(2).fill(['https://mute.example/v1/messages', 'k-mute', OPUS]))
   const write = (answer) => line(answer, 'mute').models.find(({ id }) => id === OPUS).price.write
   assert.equal(write(await b.call('price', { provider: 'mute', model: OPUS, miss: 4, hit: 0.2, output: 20, hours: '', peakFactor: 1 })), 5)
@@ -986,18 +986,18 @@ test('formats: what the owner said stands, whatever is asked or silent meanwhile
   // Its models differ in the level alone, so they stand in the one row, and that is what a check asks.
   assert.deepEqual([(await of('c')).places.length, await b.call('ping', { provider: 'c', place: '' })], [1, [200, {}]])
   // A provider that says it has one format is not one that says nothing.
-  assert.match((await of('own')).tried.why, /By its own list .* not served in Claude's format/)
+  assert.match((await of('own')).looks[0].tried.why, /By its own list .* not served in Claude's format/)
   // Removed: that is what the page says then, and not that nobody asked.
   await b.call('look', { provider: 'g' })
   const gone = await of('g', b.call('unplace', { provider: 'g', place: 'other' }))
-  assert.deepEqual([gone.places.length, gone.looks, gone.off, gone.tried], [1, true, true, undefined])
+  assert.deepEqual([gone.places.length, gone.looks], [1, [{ id: 'other', api: 'anthropic-messages', off: true }]])
   await b.call('look', { provider: 'g' })
   // An address that is typed, or a removal, while it is asked again counts more than the answer.
   const typed = { provider: 'g', place: 'other', baseURL: 'https://two.example', models: [OPUS] }
   during = async () => { during = undefined; await b.call('address', typed) }
   assert.deepEqual(at(await of('g', b.call('look', { provider: 'g' }))), [['', 'https://g.example/v1'], ['other', 'https://two.example']])
   during = async () => { during = undefined; await b.call('unplace', { provider: 'g', place: 'other' }) }
-  assert.equal((await of('g', b.call('look', { provider: 'g' }))).off, true)
+  assert.equal((await of('g', b.call('look', { provider: 'g' }))).looks[0].off, true)
   // The address the owner gave the format stays, also where the provider publishes its formats for the usual one.
   await b.call('address', { ...typed, place: undefined }); await b.call('unplace', { provider: 'g', place: 'a1' })
   await b.call('look', { provider: 'g' }); await b.call('address', typed)
@@ -1010,7 +1010,7 @@ test('formats: what the owner said stands, whatever is asked or silent meanwhile
   await b.call('state'); await b.call('look', { provider: 'late' })
   profiles.late = gw('late', ['gpt-6', OPUS])
   const late = await of('late')
-  assert.deepEqual([late.looks, late.tried], [true, undefined])
+  assert.deepEqual(late.looks, [{ id: 'other', api: 'anthropic-messages' }])
   // A price page that is out of order does not keep a provider from being added.
   prices = () => new Response('', { status: 500 })
   assert.equal((await b.call('found', { provider: 'n', baseURL: 'https://n.example/v1', api: 'openai-completions', models: [{ id: OPUS }] }))[0], 200)
@@ -1019,6 +1019,73 @@ test('formats: what the owner said stands, whatever is asked or silent meanwhile
   Object.defineProperty(b.secrets, 'K', { get() { profiles.g = gw('moved', [OPUS, 'gpt-6']); return 'k-one' } })
   assert.match(JSON.stringify((await b.call('check', { provider: 'g', model: 'gpt-7' }))[1]), /changed meanwhile/)
   assert.deepEqual(sent, [])
+  b.stop()
+})
+
+test('formats: Gemini\'s beside Claude\'s, each found, removed and looked for on its own (0181)', async () => {
+  const OPUS = 'claude-opus-5-6', GEMINI = 'gemini-4-neon', profiles = { g: { baseURL: 'https://g.example/v1', api: 'openai-responses', apiKeyEnv: 'K', models: [OPUS, 'gpt-6', GEMINI].map((id) => ({ id })) } }, sent = []
+  let busy = false
+  const b = bench({
+    web: { '.example': async (url, init = {}) => {
+      if (init.method !== 'POST') return new Response('', { status: 404 })
+      sent.push(url)
+      return url.includes('/v1beta/') ? new Response('data: {"candidates":[]}\n\n') : busy ? new Response('{}', { status: 529 }) : new Response('data: {"type":"message_start"}\n\n')
+    } },
+    llm: { listConfigurableProviders: () => [{ provider: 'g', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'g'], declared: true }], listProviders: () => [] },
+    settings: { describe: () => [{ ns: 'llm-pi-ai', value: { providers: profiles } }] }, piAiProviders: { register: () => Object.assign(() => {}, { replace() {} }) },
+    modelController: { catalog: async () => ({ groups: [{ id: 'g', name: 'g', models: profiles.g.models.map(({ id }) => ({ id, name: id })) }], failures: [] }) },
+  })
+  b.secrets.K = 'k'
+  const of = async (answer) => { const { places, looks } = line(await answer, 'g').formats; return [places.map(({ id }) => id), looks.map(({ id, off }) => [id, off])] }
+  await b.call('state'); await wait(20)
+  assert.deepEqual(await of(b.call('state')), [['', ], [['other', undefined], ['gemini', undefined]]])
+  // Claude's is busy: Gemini's is kept all the same, and the page is told.
+  busy = true
+  assert.match((await b.call('look', { provider: 'g' }))[1].error, /busy/)
+  assert.deepEqual(await of(b.call('state')), [['', 'gemini'], [['other', undefined]]])
+  busy = false
+  assert.deepEqual(await of(b.call('look', { provider: 'g', places: ['other'] })), [['', 'other', 'gemini'], []])
+  assert.deepEqual(await b.call('ping', { provider: 'g', place: 'gemini' }), [200, {}])
+  // One that was removed does not come back with a look for the other one.
+  await b.call('unplace', { provider: 'g', place: 'gemini' })
+  await b.call('unplace', { provider: 'g', place: 'other' })
+  sent.length = 0
+  assert.deepEqual(await of(b.call('look', { provider: 'g', places: ['other'] })), [['', 'other'], [['gemini', true]]])
+  assert.deepEqual(sent, ['https://g.example/v1/messages'])
+  await b.call('look', { provider: 'g', places: ['gemini'] })
+  // A look where no model would gain leaves what the owner said, and one that failed writes nothing.
+  const store = () => JSON.parse(readFileSync(join(b.root, 'store.json'), 'utf8')).formats.g, all = profiles.g
+  await b.call('address', { provider: 'g', place: 'gemini', baseURL: 'https://two.example', models: [GEMINI] })
+  profiles.g = { ...all, models: [{ id: 'gpt-6' }] }
+  await b.call('look', { provider: 'g' })
+  assert.equal(store().gemini.found.baseURL, 'https://two.example/v1beta')
+  profiles.g = { ...all, baseURL: 'https://moved.example/v1', models: [{ id: OPUS }] }
+  busy = true
+  assert.match((await b.call('look', { provider: 'g' }))[1].error, /^Claude's format: It is busy/)
+  assert.equal(store().at, 'https://g.example/v1')
+  busy = false
+  profiles.g = all
+  // Another address for the same models stays Gemini's format.
+  const { places } = line(await b.call('address', { provider: 'g', place: 'gemini', baseURL: 'https://two.example', models: [GEMINI] }), 'g').formats
+  assert.deepEqual(places.map(({ id, baseURL }) => [id, baseURL]), [['', 'https://g.example/v1'], ['other', 'https://g.example'], ['gemini', 'https://two.example/v1beta']])
+  b.stop()
+})
+
+test('formats: a provider set up in Claude\'s format is offered Gemini\'s too, also while OpenAI\'s has the model (0181, review)', async () => {
+  const OPUS = 'claude-opus-5-6', GEMINI = 'gemini-4-neon', models = [OPUS, 'gpt-6', GEMINI, 'nano-x'].map((id) => ({ id, name: id })), profiles = { c: { baseURL: 'https://c.example', api: 'anthropic-messages', apiKeyEnv: 'K', models } }
+  const b = bench({
+    web: { '.example': async (url, init = {}) => init.method !== 'POST' ? Response.json({ data: [{ model_name: 'nano-x', supported_endpoint_types: ['gemini'] }] }) : new Response(url.includes('/v1beta/') ? 'data: {"candidates":[]}\n\n' : 'data: {"choices":[]}\n\n') },
+    llm: { listConfigurableProviders: () => [{ provider: 'c', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'c'], declared: true }], listProviders: () => [] },
+    settings: { describe: () => [{ ns: 'llm-pi-ai', value: { providers: profiles } }] }, piAiProviders: { register: () => Object.assign(() => {}, { replace() {} }) },
+    modelController: { catalog: async () => ({ groups: [{ id: 'c', name: 'c', models }], failures: [] }) },
+  })
+  b.secrets.K = 'k'
+  const of = async (answer) => { const { places, looks } = line(await answer, 'c').formats; return [Object.fromEntries(places.map(({ id, models }) => [id, models.map(({ id }) => id).join()])), looks.map(({ id, off }) => [id, off])] }
+  await b.call('state'); await wait(20)
+  assert.deepEqual(await of(b.call('look', { provider: 'c', places: ['other'] })), [{ '': OPUS, other: `gpt-6,${GEMINI}`, gemini: 'nano-x' }, []])
+  await b.call('unplace', { provider: 'c', place: 'gemini' })
+  assert.deepEqual(await of(b.call('state')), [{ '': `nano-x,${OPUS}`, other: `gpt-6,${GEMINI}` }, [['gemini', true]]], 'removed, and the page says so')
+  assert.deepEqual(await of(b.call('look', { provider: 'c', places: ['gemini'] })), [{ '': OPUS, other: 'gpt-6', gemini: `${GEMINI},nano-x` }, []])
   b.stop()
 })
 

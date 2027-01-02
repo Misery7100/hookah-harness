@@ -14,7 +14,7 @@ import { foldUsage, usageCost } from '../../projects/host/store.js'
 import { LANES, USUAL, registerLanes, startOf } from './lanes.js'
 import { MARKETS, dollarsFrom, marketsOf, offAt, profileOf, profilesOf } from './markets.js'
 import { findEfforts, hasModel, plainError } from './efforts.js'
-import { askTyped, lookFor, openFormats, otherOf, placesOf, readPublished, recordOf, saidNo, suited } from './formats.js'
+import { askTyped, lookFor, nameOf as formatName, openFormats, othersOf, partOf, placesOf, readPublished, recordOf, saidNo, suited, withPart } from './formats.js'
 import { KINDS, LIMITS, effortEntry, foundOf, indexOf, keyOf, learn, modelsOf, paidOf } from './models.js'
 import { checkOwn, isPlan, listed, priceOf } from './prices.js'
 import { quotaLeft, signInOf as qwenSignIn } from './qwen.js'
@@ -125,7 +125,7 @@ export function apply(ctx, config = {}) {
     const form = (ctx.get('settings')?.describe?.({ redactSecrets: true }) ?? []).find(({ ns }) => ns === CHOSEN)
     return (ctx.get('llm')?.listConfigurableProviders?.() ?? []).filter(({ settingsNs, declared }) => settingsNs === CHOSEN && declared)
       .map(({ provider, settingsPath }) => [provider, settingsPath.reduce((value, step) => value?.[step], form?.value)])
-      .filter(([, profile]) => otherOf(profile) !== undefined && profile.models?.length > 0)
+      .filter(([, profile]) => othersOf(profile).length > 0 && profile.models?.length > 0)
   }
   /** What is known of a provider's formats now, as `placesOf` wants it. */
   function formatsNow(provider, profile) {
@@ -170,6 +170,8 @@ export function apply(ctx, config = {}) {
   }
   let publishing
   const readFormatsDaily = () => { publishing ??= readFormats().catch((error) => warn('formats not read', error)).finally(() => { publishing = undefined }) }
+  /** The record after the owner removed one of the formats beside that of dsh's settings. */
+  const withoutFormat = (record, { id, api }) => withPart(record, id, { ...partOf(record, id), off: api })
   const keepFormats = (provider, { baseURL }, record) => { change({ formats: { ...store.read().formats, [provider]: { ...record, at: baseURL } } }); formats.sync() }
   /** What the page says of a provider's formats; undefined for one that has none beside dsh's settings. */
   function formatsOf(provider, all) {
@@ -178,11 +180,15 @@ export function apply(ctx, config = {}) {
     const [profile, record, said] = formatsNow(...found), named = (id) => ({ id, name: models.find(({ sellers }) => sellers.some((one) => one.provider === provider && one.model === id))?.name ?? profile.models.find((one) => one.id === id).name ?? id })
     const [first, ...rest] = placesOf(profile, record, said), quiet = rest.find((one) => one.quiet)?.models ?? []
     const places = [{ ...first, models: [...first.models, ...quiet] }, ...rest.filter((one) => !one.quiet)].map(({ models, ...one }) => ({ ...one, models: models.map(named), ...one.id !== '' && { down: formats.downAt(provider, one.id) } }))
-    // Whether models are left that would gain by a format nobody has found yet.
-    const wanted = suited(profile, record), looks = !rest.some(({ id }) => id === 'other') && wanted.some((id) => first.models.includes(id)), no = saidNo(profile, record, said)
-    // What a look found out holds for the models there were then; one that came later is not known.
-    const tried = no !== undefined ? { at: published.read()[provider].at, why: no } : wanted.every((id) => record.tried?.models?.includes(id)) ? record.tried : undefined
-    return { places: places.filter(({ models }) => models.length > 0), looks, keeps: record.keeps === true, ...looks && (record.off ? { off: true } : tried && { tried }) }
+    // The formats nobody has found yet, where models are left that would gain by them.
+    const looks = othersOf(profile).flatMap((other) => {
+      const wanted = suited(profile, record, said, other), { off, tried: had } = partOf(record, other.id), no = saidNo(profile, record, said, other)
+      if (rest.some(({ id }) => id === other.id) || wanted.length === 0) return []
+      // What a look found out holds for the models there were then; one that came later is not known.
+      const tried = no !== undefined ? { at: published.read()[provider].at, why: no } : wanted.every((id) => had?.models?.includes(id)) ? had : undefined
+      return [{ id: other.id, api: other.api, ...off ? { off: true } : tried && { tried } }]
+    })
+    return { api: profile.api, places: places.filter(({ models }) => models.length > 0), looks, keeps: record.keeps === true }
   }
 
   // ---- prices ----
@@ -268,9 +274,9 @@ export function apply(ctx, config = {}) {
     await survey()
     const offers = foundOf({ provider, off: offAt(baseURL), given, lists: known, kept: store.read(), all: models, learned: learn(work.steps()) })
     // For one that is being added: in which format each will be asked, where the provider publishes it.
-    const profile = { baseURL, api, models: given }, said = api !== undefined && otherOf(profile) !== undefined && store.read().update ? await readPublished(baseURL, fetch).catch(() => null) : null
-    const other = said === null ? [] : placesOf(profile, recordOf(undefined, profile), said).filter(({ id }) => id === 'other')
-    return { models: offers, formats: Object.fromEntries(other.flatMap(({ api, models }) => models.map((id) => [id, api]))) }
+    const profile = { baseURL, api, models: given }, said = api !== undefined && othersOf(profile).length > 0 && store.read().update ? await readPublished(baseURL, fetch).catch(() => null) : null
+    const beside = said === null ? [] : placesOf(profile, recordOf(undefined, profile), said).filter(({ id, quiet }) => id !== '' && !quiet)
+    return { models: offers, formats: Object.fromEntries(beside.flatMap(({ api, models }) => models.map((id) => [id, api]))) }
   }
   /**
    * What the owner's providers have beside the models dsh lists: each provider is asked when the page wants to know, at most
@@ -635,17 +641,28 @@ export function apply(ctx, config = {}) {
       await survey()
       await tell()
     },
-    /** Find out in which formats a provider answers: what it publishes, or else one word of one model (0180 5.6). */
-    async look({ provider }) {
+    /** Find out in which formats a provider answers: what it publishes, or else one word of one model (0180 5.6). `places` are the formats to look for, all without it. */
+    async look({ provider, places }) {
       addressOf(provider)
       if (store.read().update) await readFormats(provider)
-      const { profile, key } = await keyed(provider), now = () => recordOf(store.read().formats[provider], profile), before = now(), news = await lookFor(...formatsNow(provider, profile), key, fetch)
+      const { profile, key } = await keyed(provider), now = () => recordOf(store.read().formats[provider], profile), before = now()
+      const wanted = othersOf(profile).filter(({ id }) => !Array.isArray(places) || places.includes(id)), answers = await Promise.allSettled(wanted.map((one) => lookFor(...formatsNow(provider, profile), one, key, fetch)))
       unmoved(provider, profile)
-      // Read only now: what the owner said of this format while it was asked counts more than the answer.
-      const { own, keeps, found: had, off } = now()
-      if (off === before.off && had?.baseURL === before.found?.baseURL) keepFormats(provider, profile, { own, ...keeps && { keeps }, ...news })
-      formats.again(provider, 'other')
+      // Read only now: what the owner said of a format while it was asked counts more than the answer.
+      const kept = now()
+      let record = kept
+      for (const [i, { id }] of wanted.entries()) {
+        const { status, value } = answers[i], is = partOf(record, id), was = partOf(before, id)
+        if (status !== 'fulfilled') continue
+        // Where no model would gain, what was said of the format stays.
+        if (value !== undefined && is.off === was.off && is.found?.baseURL === was.found?.baseURL) record = withPart(record, id, value)
+        formats.again(provider, id)
+      }
+      if (record !== kept) keepFormats(provider, profile, record)
       await survey()
+      // One that did not answer takes nothing away from what the others did.
+      const failed = answers.flatMap(({ reason }, i) => reason === undefined ? [] : [`${formatName(wanted[i].api)} format: ${reason.message}`])
+      if (failed.length > 0) throw new Error(failed.join('. '))
     },
     /** Ask some of a provider's models at an address the owner typed, once it has answered for one of them; `place` is the one this takes the place of. */
     async address({ provider, place, baseURL, models: wanted }) {
@@ -662,16 +679,16 @@ export function apply(ctx, config = {}) {
       while (own.some(({ id }) => id === `a${n}`)) n++
       const left = others.map((one) => ({ ...one, models: one.models.filter((id) => !ids.includes(id)) })).filter(({ models }) => models.length > 0)
       // The same models at another address: it stays the format for all of their family, those that are added later too.
-      const before = placesOf(...formatsNow(provider, profile)).find(({ id }) => id === 'other')?.models ?? []
-      if (place === 'other' && way.api === otherOf(profile).api && before.length === ids.length && before.every((id) => ids.includes(id))) keepFormats(provider, profile, { ...record, found: way, own })
-      else keepFormats(provider, profile, { ...record, ...place === 'other' && { off: otherOf(profile).api }, own: [...left, { id: own.some(({ id }) => id === place) ? place : `a${n}`, ...way, models: ids }] })
+      const before = placesOf(...formatsNow(provider, profile)).find(({ id }) => id === place)?.models ?? [], beside = othersOf(profile).find(({ id }) => id === place)
+      if (way.api === beside?.api && before.length === ids.length && before.every((id) => ids.includes(id))) keepFormats(provider, profile, { ...withPart(record, place, { ...partOf(record, place), found: way }), own })
+      else keepFormats(provider, profile, { ...beside ? withoutFormat(record, beside) : record, own: [...left, { id: own.some(({ id }) => id === place) ? place : `a${n}`, ...way, models: ids }] })
       await survey()
     },
     /** Its models are asked as the rest of the rules say again. */
     async unplace({ provider, place }) {
-      const profile = addressOf(provider), { own, ...record } = recordOf(store.read().formats[provider], profile)
-      if (place !== 'other' && !own.some(({ id }) => id === place)) throw new Error('This format is not there any more')
-      keepFormats(provider, profile, { ...record, ...place === 'other' && { off: otherOf(profile).api }, own: own.filter(({ id }) => id !== place) })
+      const profile = addressOf(provider), { own, ...record } = recordOf(store.read().formats[provider], profile), beside = othersOf(profile).find(({ id }) => id === place)
+      if (beside === undefined && !own.some(({ id }) => id === place)) throw new Error('This format is not there any more')
+      keepFormats(provider, profile, { ...beside ? withoutFormat(record, beside) : record, own: own.filter(({ id }) => id !== place) })
       await survey()
     },
     /** Whether Claude models that are asked in a format beside dsh's settings keep their cache for an hour. */
