@@ -74,7 +74,7 @@ export const from = price => price === undefined ? 'no price known' : {
 /** When a price is another one: '×2 Mon–Fri 01:00–04:00, 06:00–10:00 UTC (LiteLLM)', '60% off 14:00–00:00 UTC (Qwen Cloud)'. */
 export const hoursLine = price => price?.hours ? `${price.peakFactor < 1 ? `${Math.round(100 - 100 * price.peakFactor)}% off` : `×${price.peakFactor}`} ${price.hours.replaceAll('-', '–')} UTC${price.hoursFrom ? ` (${price.hoursFrom})` : ''}` : ''
 
-export const priceLine = price => `$${dollars(price.miss)} input, $${dollars(price.hit)} cached, $${dollars(price.output)} output`
+export const priceLine = price => `$${dollars(price.miss)} input, $${dollars(price.hit)} cached, $${dollars(price.output)} output${price.write > 0 ? `, $${dollars(price.write)} written to the cache` : ''}`
 
 /** A text as a CSS string: what is not plain goes as its number, so nothing in it can end the string. */
 const quoted = value => `"${[...String(value)].map(c => /[\w .,%$:/-]/.test(c) ? c : `\\${c.codePointAt(0).toString(16)} `).join('')}"`

@@ -315,6 +315,7 @@ test('usage cost: priced per bucket with the peak multiplier, or the unpriced mo
   // Off-peak: (1M + 1M) * 0.6 + 10M * 0.02 + 1M * 2 = 1.2 + 0.2 + 2 = 3.4; peak: 1M * 0.6 * 2 = 1.2.
   assert.ok(Math.abs(usageCost(prices, ledger).cost - 4.6) < 1e-9, JSON.stringify(usageCost(prices, ledger)))
   assert.deepEqual(usageCost(prices, ledger, { 'qw/max': { offPeak: { miss: 1, hit: 0, write: 0, out: 0, calls: 1 } } }), { unpriced: ['qw/max'] })
+  assert.ok(Math.abs(usageCost([{ ...prices[0], write: 0.75 }], ledger).cost - 4.75) < 1e-9, 'what was written to the cache has a price of its own (0158)')
   assert.deepEqual(usageCost([], {}), { cost: 0 })
 })
 

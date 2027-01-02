@@ -62,3 +62,20 @@ entries:
   at: "2027-01-02T14:05:42Z"
   note: |-
     Fix to row 53: Claude 4.6 and later is known too where a gateway writes the number before the family, as claude-4.6-sonnet. Found by the tester in the trial of 0179.
+- n: 6
+  decision: 5
+  grade: ASSUMED
+  class: discovery
+  at: "2027-01-02T16:55:01Z"
+  attempt: 1
+  claim: |-
+    New input of a Claude model is written to the cache, which costs more than plain input
+  evidence: plugins/providers/host/models.js:135
+  action: departed
+  proposal: |-
+    ASSUMED: new input of a model whose price has a number for cache writes counts at that number
+  options:
+  - |-
+    learn for each seller how much it writes: hardly changes the order of sellers
+  - all new input counts as written
+  lean: all new input counts as written

@@ -91,7 +91,7 @@ export function apply(ctx, config = {}) {
   const published = file(join(root, 'formats.json'), {})
   const lists = () => {
     const known = Object.fromEntries(Object.entries(list.read()).map(([key, { value }]) => [key, value]))
-    return { ...known, markets: Object.fromEntries(Object.entries(markets).map(([provider, { host }]) => [provider, { name: MARKETS[host].name, models: known[host] }])) }
+    return { ...known, hour, markets: Object.fromEntries(Object.entries(markets).map(([provider, { host }]) => [provider, { name: MARKETS[host].name, models: known[host] }])) }
   }
   const warn = (what, error) => ctx.logger?.warn?.(`hookah-providers: ${what}: ${error?.message ?? error}`)
 
@@ -99,6 +99,9 @@ export function apply(ctx, config = {}) {
   let groups = new Map()
   /** Which of them are markets: { [provider]: { host, keyRef } }. */
   let markets = {}
+  /** Those that are asked to keep Claude's cache for an hour, which costs more to write. */
+  let hour = new Set()
+  const keepsHour = (id) => { const profile = profileOf(ctx, id); return (profile?.api ?? 'anthropic-messages') === 'anthropic-messages' ? profile?.cacheRetention === 'long' : recordOf(store.read().formats[id], profile).keeps === true }
   async function catalog() {
     const answer = await ctx.get('modelController')?.catalog()
     try { markets = marketsOf(ctx) } catch (error) { warn('markets not found', error) }
@@ -108,6 +111,7 @@ export function apply(ctx, config = {}) {
     const next = new Map([...groups].filter(([id]) => failed.has(id)))
     for (const group of answer.groups) if (!Object.hasOwn(LANES, group.id)) next.set(group.id, { id: group.id, name: group.name, models: group.models.map(({ id, name }) => ({ id, name })) })
     groups = next
+    hour = new Set([...groups.keys()].filter(keepsHour))
     return [...groups.values()]
   }
 

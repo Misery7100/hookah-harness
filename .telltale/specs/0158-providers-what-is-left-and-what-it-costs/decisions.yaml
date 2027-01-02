@@ -380,3 +380,8 @@ decisions:
   text: |-
     The prices of markets are read every hour while the switch of row 5 is on; the other lists once a day. The switch is called Keep prices up to date.
   from: p0#23
+- id: 31
+  grade: ASSUMED
+  text: |-
+    The price of a Claude model has a fourth number, write: 1.25 times its input price, or 2 times where the provider is asked to keep the cache for an hour. It is worked out, not read from the lists, for a price of the owner's own too. Other models have none, and what they write counts as input. A seller's line shows it as the fourth price.
+  from: p0#24

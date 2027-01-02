@@ -30,6 +30,10 @@ test('cost and speed in words, and how each was made (0177 rows 5, 6)', () => {
   assert.match(speedLines(slow, 'threads', MIX).notes[0], /too few steps/)
 
   assert.deepEqual(sellerLine({ ...slow, price: { miss: 0.06, hit: 0, output: 0.22 } }), { text: '$0.06 · free · $0.22' })
+  const claude = { ...quick, price: { ...quick.price, write: 1.25 }, kinds: kinds({ cost: 16.2, reuse: undefined }) }
+  assert.equal(sellerLine(claude).text, '$1.00 · $0.10 · $4.00 · $1.25')
+  assert.deepEqual(costLines(claude, 'threads', MIX).lines[0], ['New input, written to the cache', '2.00M × $1.25', '$2.50'])
+  assert.deepEqual(costLines(claude, 'threads', MIX).lines.at(-1), ['Together', '', '$16.20'])
   assert.deepEqual([sellerLine({}), sellerLine({ plan: true }).text, sellerLine({ price: { miss: 1, hit: 1, output: 1, source: { kind: 'median' } } }).text], [{ text: 'Prices not known', bad: true }, '', '≈ $1.00 · $1.00 · $1.00'])
   const three = { efforts: ['off', 'high', 'max'], sellers: [] }
   assert.equal(sellerFacts(three, { name: 'Marin', market: 'Exchange', forbidden: true, price: {}, efforts: ['off'] }), 'Your key does not allow it. Through Exchange. The prices include its fee. It has no High, Max.')

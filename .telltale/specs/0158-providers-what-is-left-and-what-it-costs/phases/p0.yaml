@@ -219,3 +219,19 @@ entries:
   - once a day, and a button to read now
   - every hour
   lean: every hour
+- n: 24
+  decision: unlisted
+  grade: UNLISTED
+  class: spec-gap
+  at: "2027-01-02T16:55:01Z"
+  attempt: 1
+  claim: |-
+    Claude's answers say how many tokens were written to the cache, and every list that names a price for it asks 1.25 times the input; it was counted at the input price
+  evidence: plugins/providers/host/prices.js:116
+  action: decided
+  proposal: |-
+    ASSUMED: The price of a Claude model has a fourth number, write: 1.25 times its input price, or 2 times where the provider is asked to keep the cache for an hour. It is worked out, not read from the lists, for a price of the owner's own too. Other models have none, and what they write counts as input. A seller's line shows it as the fourth price.
+  options:
+  - "read each list's own number: four more readers for the same 1.25"
+  - one rule
+  lean: one rule

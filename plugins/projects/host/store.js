@@ -190,7 +190,7 @@ export function usageSummary(...ledgers) {
 
 /**
  * The price that counts for a call at `time`: the model's latest entry that had begun by then, else its first. Entries are
- * { provider, model, miss, hit, output, hours, peakFactor, except?, from? }, oldest first; the first of a model has no `from`, and one
+ * { provider, model, miss, hit, output, write?, hours, peakFactor, except?, from? }, oldest first; the first of a model has no `from`, and one
  * without numbers says that the model has no price since then.
  */
 export const priceAt = (prices, name, time) => {
@@ -205,7 +205,7 @@ export function periodOf(price, time) {
 }
 
 /**
- * The cost of ledgers in USD: per bucket (miss + write) * miss + hit * hit + out * output per 1M tokens, the peak
+ * The cost of ledgers in USD: per bucket miss * miss + write * write (as input where the price has none) + hit * hit + out * output per 1M tokens, the peak
  * bucket times peakFactor (0106 row 8). { cost } when every model is priced, else { unpriced: ['<provider>/<model>'] }.
  */
 export function usageCost(prices, ...ledgers) {
@@ -227,7 +227,7 @@ export function pricedCost(prices, ...ledgers) {
           unpriced.add(name)
           continue
         }
-        const usd = ((b.miss + b.write) * price.miss + b.hit * price.hit + b.out * price.output) / 1e6
+        const usd = (b.miss * price.miss + b.write * (price.write ?? price.miss) + b.hit * price.hit + b.out * price.output) / 1e6
         cost += period === 'peak' ? usd * price.peakFactor : usd
       }
     }

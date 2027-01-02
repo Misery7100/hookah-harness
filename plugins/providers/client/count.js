@@ -26,7 +26,7 @@ const each = price => price === 0 ? 'free' : `$${dollars(price)}`
 export function sellerLine({ plan, price, turn }) {
   if (price === undefined) return { text: plan ? '' : 'Prices not known', bad: !plan }
   const factor = turn === undefined ? 1 : turn.part * Math.max(1, price.peakFactor)
-  return { text: about(!plan && borrowed(price), [price.miss, price.hit, price.output].map(one => each(factor * one)).join(' · ')) }
+  return { text: about(!plan && borrowed(price), [price.miss, price.hit, price.output].map(one => each(factor * one)).join(' · ') + (price.write > 0 ? ` · ${each(factor * price.write)}` : '')) }
 }
 const partly = part => part === .5 ? 'half' : `${Math.round(100 - 100 * part)}% off`
 /** Until when a seller asks what it asks now: `{ text, less }`, `less` while it is the cheaper part of its day; undefined where every hour costs the same (0178 row 9). */
@@ -53,7 +53,7 @@ const tokens = n => `${n.toFixed(n < 10 ? 2 : 1)}M`
 export function costLines({ market, plan, price, name, kinds }, kind, mix) {
   const { reuse, cost } = kinds[kind], input = mix.fresh + mix.cached, again = reuse === undefined ? mix.cached : input * reuse
   const fresh = Math.min(mix.fresh, input - again), lost = Math.max(0, input - again - mix.fresh)
-  const parts = [['New input', fresh, price.miss], ...lost > .05 ? [['Lost from the cache', lost, price.miss]] : [], ['Cached input', again, price.hit], ['Output', mix.out, price.output]]
+  const asNew = price.write ?? price.miss, parts = [[price.write === undefined ? 'New input' : 'New input, written to the cache', fresh, asNew], ...lost > .05 ? [['Lost from the cache', lost, asNew]] : [], ['Cached input', again, price.hit], ['Output', mix.out, price.output]]
   const plain = parts.reduce((sum, [, n, one]) => sum + n * one, 0), factor = plain > 0 ? cost / plain : 1
   return {
     lines: [...parts.map(([what, n, one]) => [what, `${tokens(n)} × ${each(one)}`, money(n * one)]), ...Math.abs(factor - 1) > .01 ? [['The price at this hour', `× ${Number(factor.toFixed(2))}`, '']] : [], ['Together', '', money(cost)]],

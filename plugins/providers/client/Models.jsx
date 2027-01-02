@@ -187,7 +187,7 @@ export function Model({ source, dsh, rows, state, facts, kind, onKind, can, mode
     </div>
     <Cards model={model} models={facts.models} />
     <Levels model={model} dsh={dsh} rows={rows} can={can} source={source} />
-    <Group title="Who sells it" hint="Lanes choose among the ones in use. Under a name: prices now, for 1M tokens of input, cached input and output.">
+    <Group title="Who sells it" hint={`Lanes choose among the ones in use. Under a name: prices now, for 1M tokens of input, cached input and output${model.sellers.some(({ price }) => price?.write > 0) ? ', and of input written to the cache' : ''}.`}>
       <ForWork kind={kind} onKind={onKind} />
       {error && <Failed>{error}</Failed>}
       <table className="hui-pv-sellers">

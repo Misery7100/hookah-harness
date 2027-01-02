@@ -1,6 +1,6 @@
 /** Every model once with all who sell it, and what each of them costs and how fast it is (0177). No input or output of its own. */
 import { priceFactor } from '../../projects/host/store.js'
-import { isPlan, listed, priceOf } from './prices.js'
+import { isPlan, listed, priceOf, withWrite } from './prices.js'
 
 /**
  * The kinds of work, each with the mix that counts until the owner's own is known: of 100 tokens the new, the cached and
@@ -93,7 +93,7 @@ export const keyOf = ({ provider, model, seller }) => JSON.stringify([provider, 
 
 /**
  * What the calls of the last seven days say: the mix of each kind of work, and how each seller did in it.
- * @param steps `[{ at, kind, provider, model, seller?, wait, write, fresh, cached, out }]`, times in milliseconds.
+ * @param steps `[{ at, kind, provider, model, seller?, wait, write, fresh, wrote?, cached, out }]`, times in milliseconds; `wrote` is the part of `fresh` that went into the cache.
  */
 export function learn(steps, now = Date.now()) {
   const week = steps.filter(({ at }) => at > now - 7 * DAY), byKind = Map.groupBy(week, ({ kind }) => kind), bySeller = Map.groupBy(week, keyOf)
@@ -129,10 +129,10 @@ export function learn(steps, now = Date.now()) {
   }
 }
 
-/** Dollars for 100M tokens in this mix; what a seller does not reuse counts as new input. */
+/** Dollars for 100M tokens in this mix; what a seller does not reuse counts as new input, which is written to the cache where that has a price. */
 export function costOf(price, { fresh, cached, out }, reuse) {
   const input = fresh + cached, again = reuse === undefined ? cached : input * reuse
-  return (input - again) * price.miss + again * price.hit + out * price.output
+  return (input - again) * (price.write ?? price.miss) + again * price.hit + out * price.output
 }
 
 /**
@@ -163,7 +163,7 @@ export function modelsOf({ groups, lists, offers = {}, kept: { own = [], same = 
     const base = { provider: group.id, model: model.id, name: group.name, ...model.efforts && { efforts: model.efforts }, ...same[`${group.id}/${model.id}`] !== undefined && { said: true } }
     const levels = (given) => given === undefined ? model.efforts : (model.efforts ?? []).filter((id) => given.includes(id === 'off' ? 'none' : id) || given.includes(id))
     const sellers = sold?.length > 0
-      ? sold.map(({ seller, name = seller, price, efforts, ...rest }) => ({ ...base, ...rest, seller, name, market: group.name, price: { ...price, hours: '', peakFactor: 1 }, ...levels(efforts) && { efforts: levels(efforts) } }))
+      ? sold.map(({ seller, name = seller, price, efforts, ...rest }) => ({ ...base, ...rest, seller, name, market: group.name, price: withWrite({ ...price, hours: '', peakFactor: 1 }, model.id, lists.hour?.has(group.id)), ...levels(efforts) && { efforts: levels(efforts) } }))
       : [{ ...base, price: priceOf(lists, own, group.id, model.id), ...isPlan(group.id) && { plan: true } }]
     return sellers.map((seller) => ({ of, seller }))
   }))
@@ -194,7 +194,7 @@ export function paidOf(steps, models, plain = [], now = Date.now()) {
     ...models.flatMap(({ sellers }) => sellers).filter(({ plan, price }) => price && !plan).map(({ key, price }) => [key, price])]), paid = {}
   for (const step of steps) {
     const price = step.at > now - 7 * DAY ? prices.get(keyOf(step)) : undefined
-    if (price) paid[step.provider] = (paid[step.provider] ?? 0) + priceFactor(price, step.at) * (step.fresh * price.miss + step.cached * price.hit + step.out * price.output) / 1e6
+    if (price) paid[step.provider] = (paid[step.provider] ?? 0) + priceFactor(price, step.at) * (step.fresh * price.miss + (step.wrote ?? 0) * ((price.write ?? price.miss) - price.miss) + step.cached * price.hit + step.out * price.output) / 1e6
   }
   return paid
 }
@@ -279,5 +279,5 @@ function makerPrice(lists, id, now) {
   const price = row && priceOf({ ...lists, markets: {} }, [], maker, row[0])
   if (!price) return undefined
   const factor = priceFactor(price, now)
-  return { miss: factor * price.miss, hit: factor * price.hit, output: factor * price.output }
+  return { miss: factor * price.miss, hit: factor * price.hit, output: factor * price.output, ...price.write !== undefined && { write: factor * price.write } }
 }

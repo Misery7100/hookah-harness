@@ -117,6 +117,8 @@ test('what was paid counts a call whose seller is not known at the market\'s own
   const step = (provider, seller) => ({ at: NOW - HOUR, provider, model: 'm', ...seller && { seller }, fresh: 1e6, cached: 0, out: 0 }), price = { miss: 1, hit: 0, output: 1, hours: '', peakFactor: 1 }
   const models = [{ sellers: [{ key: JSON.stringify(['swap', 'm', 'marin']), price: { ...price, miss: 3 } }] }], plain = [{ provider: 'swap', model: 'm', ...price }, { provider: 'qwen-token-plan-individual', model: 'm', ...price }, { provider: 'mute', model: 'm' }]
   assert.deepEqual(paidOf([step('swap', 'marin'), step('swap'), step('qwen-token-plan-individual'), step('mute')], models, plain, NOW), { swap: 4 })
+  const claude = [{ provider: 'swap', model: 'm', ...price, write: 1.25 }], wrote = { ...step('swap'), wrote: 4e5 }
+  assert.deepEqual([paidOf([wrote], [], claude, NOW), paidOf([wrote], [], plain, NOW)], [{ swap: 1.1 }, { swap: 1 }], 'only what was written costs more')
 })
 const steps = (n, step) => Array.from({ length: n }, (_, i) => ({ at: NOW - HOUR - i, kind: 'threads', provider: 'gateway', model: 'm', wait: 1000, write: 2000, fresh: 10, cached: 980, out: 400, ...step }))
 
@@ -138,6 +140,7 @@ test('cost and speed are learned from the owner\'s calls, for each kind of work,
   const price = { miss: 1, hit: 0.1, output: 4 }, mix = { fresh: 2, cached: 97, out: 1 }
   assert.equal(costOf(price, mix).toFixed(2), '15.70')
   assert.equal(costOf(price, mix, 0.5).toFixed(2), '58.45', 'what is not reused is new input')
+  assert.equal(costOf({ ...price, write: 1.25 }, mix).toFixed(2), '16.20', 'new input is written to the cache where that has a price')
 })
 
 test('a model has all its sellers, those in a market by name, with the levels each takes', () => {
@@ -245,7 +248,7 @@ test('calls are written down by day without a text, and old days go', async () =
   for (const reason of ['stop', 'error', 'aborted']) for await (const chunk of timed(chunks(reason), (step) => work.add({ ...step, kind: 'chats', provider: 'p', model: 'm' }))) heard += chunk.type === 'finish'
   assert.equal(heard, 3)
   const [{ at, wait, write, ...step }, ...more] = work.steps(now)
-  assert.deepEqual([step, more.length], [{ fresh: 5, cached: 7, out: 4, kind: 'chats', provider: 'p', model: 'm' }, 0])
+  assert.deepEqual([step, more.length], [{ fresh: 5, wrote: 2, cached: 7, out: 4, kind: 'chats', provider: 'p', model: 'm' }, 0])
   assert.ok(at >= now && wait >= 0 && write >= 0)
   work.add({ at: now, kind: 'chats' })
   assert.equal(work.steps(now).length, 2, 'what was added since is read too')

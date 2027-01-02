@@ -41,6 +41,8 @@ test('a price is the owner\'s, the provider\'s, the plan\'s seller, the maker\'s
   assert.deepEqual(priceOf({ prices: providers }, own, 'my-gateway', 'kimi-k3'), { miss: 0, hit: 0, output: 0, hours: '', peakFactor: 1, source: { kind: 'own' } }, 'an own 0 is a price')
   assert.deepEqual(priceOf({ prices: providers }, own, 'deepseek-account', 'deepseek-flash'), { miss: 0.15, hit: 0.003, output: 0.6, hours: 'Mon-Fri 01:00-04:00, 06:00-10:00', peakFactor: 2, source: { kind: 'provider', name: 'DeepSeek' } }, 'own hours over the list\'s price')
   assert.equal(priceOf({ prices: providers }, [], 'my-gateway', 'my-own-model'), undefined)
+  const typed = ['claude-opus-5-6', 'gpt-6'].map((model) => checkOwn({ provider: 'gw', model, miss: 4, hit: 0.2, output: 20 })), write = (hour, { model }) => priceOf({ hour }, typed, 'gw', model).write
+  assert.deepEqual([write(undefined, typed[0]), write(new Set(['other']), typed[0]), write(new Set(['gw']), typed[0]), write(new Set(['gw']), typed[1])], [5, 5, 8, undefined], 'Claude charges more for what it writes to the cache')
 })
 
 const YEAR = new Date().getUTCFullYear()
@@ -897,7 +899,10 @@ test('formats: published ones at once, others when asked, an address by hand; th
   const found = await b.call('look', { provider: 'mute' })
   assert.deepEqual([places(found, 'mute')[1], line(found, 'mute').formats.tried], [['other', 'anthropic', 'https://mute.example', 'Opus'], undefined])
   assert.deepEqual(sent.filter(([, , model]) => model), Array(2).fill(['https://mute.example/v1/messages', 'k-mute', OPUS]))
-  assert.equal((await b.call('keeps', { provider: 'mute', on: true }))[1].providers.length, 3)
+  const write = (answer) => line(answer, 'mute').models.find(({ id }) => id === OPUS).price.write
+  assert.equal(write(await b.call('price', { provider: 'mute', model: OPUS, miss: 4, hit: 0.2, output: 20, hours: '', peakFactor: 1 })), 5)
+  const kept = await b.call('keeps', { provider: 'mute', on: true })
+  assert.deepEqual([kept[1].providers.length, write(kept)], [3, 8], 'a cache of an hour costs more to write')
   assert.equal(routes.get('hookah-format:mute:other').cacheRetention, 'long')
   assert.deepEqual(await b.call('ping', { provider: 'mute', place: 'other' }), [200, {}])
   // A busy server does not take away what was found, and what is done while it is asked counts.

@@ -2898,3 +2898,23 @@ entries:
     0179 phase 2: the sorter and the later reviewer run on the reviewers' model as before; no model or provider is named in the code
   evidence: "`node --test plugins/projects/test/` 202 pass, 0 fail"
   action: decided
+- n: 296
+  decision: 2
+  grade: LOCKED
+  kind: resolved
+  at: "2027-01-02T16:55:12Z"
+  attempt: 1
+  claim: |-
+    the ledger prices cache writes from what it already counted; no session event was added
+  evidence: "`node --test plugins/projects/test/` 202 pass, 0 fail"
+  action: decided
+- n: 297
+  decision: 7
+  grade: LOCKED
+  kind: resolved
+  at: "2027-01-02T16:55:12Z"
+  attempt: 1
+  claim: |-
+    the price of cache writes comes with the price Providers gives; no model or provider is named in the projects plugin
+  evidence: "`node --test plugins/projects/test/` 202 pass, 0 fail"
+  action: decided

@@ -1,4 +1,5 @@
 /** Which price a model has, and the check of one the owner typed (0158 rows 4, 6). No input or output of its own. */
+import { isClaude } from './efforts.js'
 
 /** dsh's providers that models.dev lists under another name. */
 const LISTED = {
@@ -108,11 +109,20 @@ function withHours(price, { deepseek = {}, qwen = [], holidays = [] }, provider,
 }
 
 /**
- * The price in force: { miss, hit, output, hours, peakFactor, except, source, hoursFrom }, or undefined when none is
- * known. What the owner typed wins: an own price has their hours or none, a list price theirs or else its provider's.
- * @param lists - { prices, deepseek, qwen, holidays, markets } as last read; markets by provider: { name, models } (0158 row 25).
+ * A price with what Claude's tokens cost that are written to the cache: more than plain input, and more again when the cache is kept
+ * an hour. Of other models nobody's answers say how many were written.
+ * ponytail: Anthropic's rule in place of each list's own number; all who name one for Claude keep to it. Read theirs if one does not.
  */
-export function priceOf(lists, own, provider, model) {
+export const withWrite = (price, model, hour = false) => price && isClaude(model) ? { ...price, write: digits(price.miss * (hour ? 2 : 1.25)) } : price
+
+/**
+ * The price in force: { miss, hit, output, write?, hours, peakFactor, except, source, hoursFrom }, or undefined when none is
+ * known. What the owner typed wins: an own price has their hours or none, a list price theirs or else its provider's.
+ * @param lists - { prices, deepseek, qwen, holidays, markets } as last read; markets by provider: { name, models } (0158 row 25); `hour` the
+ * providers that are asked to keep Claude's cache for an hour.
+ */
+export const priceOf = (lists, own, provider, model) => withWrite(readPrice(lists, own, provider, model), model, lists.hour?.has(provider))
+function readPrice(lists, own, provider, model) {
   const said = own.find((one) => one.provider === provider && one.model === model)
   if (said?.miss !== undefined) return { miss: said.miss, hit: said.hit, output: said.output, hours: said.hours, peakFactor: said.peakFactor, source: { kind: 'own' } }
   const { name, models } = lists.markets?.[provider] ?? {}, { of, holidays, ...sold } = models && Object.hasOwn(models, model) ? models[model] : {}

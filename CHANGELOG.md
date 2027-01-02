@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Providers:** when a seller stops answering or its answer cannot be read, the session goes on with the next one of its lane, and a line in the chat says so. Before, the turn failed.
 
+- **Providers:** costs count what Claude writes to its cache: 1.25 times the input price, or twice when the cache is kept for an hour. The page of a Claude model shows that price as the fourth number. In Projects it counts from the next call on.
+
 - **Providers:** Measure speed asks a seller for three made-up steps and shows how fast it was. The menu says beforehand what that costs.
 
 - **Providers:** Cost and speed count your calls of the last seven days from the first start on. They are read once from the sessions dsh keeps, only times and token counts.

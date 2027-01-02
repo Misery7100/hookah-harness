@@ -52,6 +52,8 @@ const CHARS = 4.5
 export const paceOf = ({ wait, write, out, chars }) => out >= 20 && chars / CHARS < out / 3 ? { wait: 0, write: wait + write } : { wait, write }
 /** The characters an answer shows; undefined where its content is of a kind nobody here knows. */
 export const charsOf = (content) => Array.isArray(content) ? content.reduce((sum, { text, arguments: args }) => sum + (text?.length ?? 0) + (args?.length ?? 0), 0) : undefined
+/** New input, and the part of it that was written to the cache where the answer says so. */
+const inputOf = ({ inputTokens = 0, cacheWriteTokens: wrote = 0 }) => ({ fresh: inputTokens + wrote, ...wrote > 0 && { wrote } })
 /** When the first of an answer came, out of the stream dsh keeps with it. */
 export const firstOf = (stream) => stream?.[0]?.time ?? stream?.[0]?.time0
 /**
@@ -75,7 +77,7 @@ export async function* timed(chunks, done, enough = Infinity) {
     if (chunk.type === 'finish') ended = chunk.reason.kind !== 'error' && chunk.reason.kind !== 'aborted'
     if (ended && first !== undefined && usage !== undefined) {
       const out = usage.outputTokens ?? 0
-      done({ at, ...paceOf({ wait: first - at, write: Date.now() - first, out, chars }), fresh: (usage.inputTokens ?? 0) + (usage.cacheWriteTokens ?? 0), cached: usage.cacheReadTokens ?? 0, out })
+      done({ at, ...paceOf({ wait: first - at, write: Date.now() - first, out, chars }), ...inputOf(usage), cached: usage.cacheReadTokens ?? 0, out })
       ended = false
     }
     yield chunk
@@ -102,7 +104,7 @@ async function* answersIn(folder, since) {
       const { message, usage, stream } = event.data ?? {}, { provider, model } = message?.source ?? {}, first = firstOf(stream), out = usage?.outputTokens ?? 0
       // Lanes write down their own calls, and who took them.
       if (start !== undefined && first >= start && usage && typeof provider === 'string' && typeof model === 'string' && !provider.startsWith('hookah-')) {
-        yield { id, at: start, ...paceOf({ wait: first - start, write: event.time - first, out, chars: charsOf(message.content) }), fresh: (usage.inputTokens ?? 0) + (usage.cacheWriteTokens ?? 0), cached: usage.cacheReadTokens ?? 0, out, provider, model }
+        yield { id, at: start, ...paceOf({ wait: first - start, write: event.time - first, out, chars: charsOf(message.content) }), ...inputOf(usage), cached: usage.cacheReadTokens ?? 0, out, provider, model }
       }
       start = undefined
     }

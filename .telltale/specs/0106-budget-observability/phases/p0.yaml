@@ -37,3 +37,19 @@ entries:
   - |-
     keep naming the models on thread rows: contradicts 0128 row 13, which the owner kept
   lean: name no model
+- n: 6
+  decision: 8
+  grade: ASSUMED
+  class: discovery
+  at: "2027-01-02T16:55:01Z"
+  attempt: 1
+  claim: |-
+    Tokens written to Claude's cache cost more than plain input, and the price now says how much
+  evidence: plugins/projects/host/store.js:230
+  action: departed
+  proposal: |-
+    ASSUMED: write tokens count at price.write where the price has one, else at price.miss
+  options:
+  - "keep counting them as input: Claude sums stay about 3% low"
+  - count them at their own price
+  lean: count them at their own price

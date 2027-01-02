@@ -34,7 +34,7 @@ decisions:
 - id: 5
   grade: ASSUMED
   text: |-
-    The cost of a seller is for 100M tokens in the mix of one kind of work (chats, coordinator, threads, reviews, small jobs), learned from the last seven days from 200 calls on; before that the built-in mix counts. A seller whose own share of cached input in that work is known from 20 steps is charged by that share of the whole input; the rest counts as new. A summary counts as its session's kind of work, titles and the like as small jobs.
+    The cost of a seller is for 100M tokens in the mix of one kind of work (chats, coordinator, threads, reviews, small jobs), learned from the last seven days from 200 calls on; before that the built-in mix counts. A seller whose own share of cached input in that work is known from 20 steps is charged by that share of the whole input; the rest counts as new. A summary counts as its session's kind of work, titles and the like as small jobs. New input counts at the price of cache writes where the model has one (0158).
   history:
   - at: "2027-01-01T13:21:04Z"
     field: text
@@ -42,6 +42,12 @@ decisions:
       The cost of a seller is for 100M tokens in the mix of one kind of work (chats, coordinator, threads, reviews, small jobs), from the last 7 days, or the built-in mix below 200 calls. Cached input the seller does not reuse counts at its full input price.
     why: "the share of reuse is of all input, and a summary is its session's work"
     from: p2#7
+  - at: "2027-01-02T16:55:01Z"
+    field: text
+    was: |-
+      The cost of a seller is for 100M tokens in the mix of one kind of work (chats, coordinator, threads, reviews, small jobs), learned from the last seven days from 200 calls on; before that the built-in mix counts. A seller whose own share of cached input in that work is known from 20 steps is charged by that share of the whole input; the rest counts as new. A summary counts as its session's kind of work, titles and the like as small jobs.
+    why: Claude charges more for what it writes to the cache
+    from: p0#6
 - id: 6
   grade: ASSUMED
   text: |-

@@ -6,7 +6,7 @@ export function spend(app) {
   const { ctx, store } = app
 
   const nameOf = (price) => `${price.provider}/${price.model}`
-  const SAID = ['miss', 'hit', 'output', 'hours', 'peakFactor', 'except']
+  const SAID = ['miss', 'hit', 'output', 'write', 'hours', 'peakFactor', 'except']
 
   /** What the ledgers were counted under, as '<provider>/<model>@<from>', the key pricedCost looks up. */
   function counted() {

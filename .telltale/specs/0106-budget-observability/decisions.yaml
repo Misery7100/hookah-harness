@@ -186,7 +186,7 @@ decisions:
 - id: 8
   grade: ASSUMED
   text: |-
-    Cost is worked out at each read of GET /hookah/projects/state from the history of prices, each bucket at the price it was counted under, so a new price leaves past usage alone (0158 row 7). Cost of one bucket set = (miss * price.miss + write * price.miss + hit * price.hit + out * price.output) / 1e6, times peakFactor for a peak set; a ledger's cost is the sum over its models and periods; a project's covers its coordinator and every thread not removed, as its token figure does (row 6). Each usage carries cost (USD, unrounded) when every model in it is priced, else unpriced: the sorted '<provider>/<model>' names without a price.
+    Cost is worked out at each read of GET /hookah/projects/state from the history of prices, each bucket at the price it was counted under, so a new price leaves past usage alone (0158 row 7). Cost of one bucket set = (miss * price.miss + write * (price.write, or price.miss where there is none) + hit * price.hit + out * price.output) / 1e6, times peakFactor for a peak set; a ledger's cost is the sum over its models and periods; a project's covers its coordinator and every thread not removed, as its token figure does (row 6). Each usage carries cost (USD, unrounded) when every model in it is priced, else unpriced: the sorted '<provider>/<model>' names without a price.
   paths:
   - plugins/projects/host/routes.js
   history:
@@ -208,6 +208,12 @@ decisions:
     was: |-
       Cost is worked out at each read of GET /sensencajo/state from the prices stored then, so editing a price or multiplier reprices all past usage. Cost of one bucket set = (miss * price.miss + write * price.miss + hit * price.hit + out * price.output) / 1e6, times peakFactor for the peak set; a ledger's cost is the sum over its models and periods; a project's covers its coordinator and every thread not removed, as its token figure does (row 6). Each usage carries cost (USD, unrounded) when every model in it is priced, else unpriced: the sorted '<provider>/<model>' names without a price.
     why: "spec 0158: the prices moved to Providers"
+  - at: "2027-01-02T16:55:01Z"
+    field: text
+    was: |-
+      Cost is worked out at each read of GET /hookah/projects/state from the history of prices, each bucket at the price it was counted under, so a new price leaves past usage alone (0158 row 7). Cost of one bucket set = (miss * price.miss + write * price.miss + hit * price.hit + out * price.output) / 1e6, times peakFactor for a peak set; a ledger's cost is the sum over its models and periods; a project's covers its coordinator and every thread not removed, as its token figure does (row 6). Each usage carries cost (USD, unrounded) when every model in it is priced, else unpriced: the sorted '<provider>/<model>' names without a price.
+    why: Claude charges more for what it writes to the cache
+    from: p0#6
 - id: 9
   grade: ASSUMED
   text: |-
