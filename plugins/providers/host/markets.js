@@ -217,21 +217,21 @@ export const MARKETS = {
 /** The word that switches thinking off at an address; undefined where none is known. A model there thinks when it is told nothing. */
 export const offAt = (baseURL) => { const host = URL.parse(baseURL ?? '')?.hostname ?? ''; return Object.hasOwn(MARKETS, host) ? MARKETS[host].off : undefined }
 
-/** What dsh's settings say of a provider, without secrets; undefined for one they do not have. */
-export function profileOf(ctx, provider) {
-  const entry = (ctx.get('llm')?.listConfigurableProviders?.() ?? []).find((one) => one.provider === provider)
-  const form = (ctx.get('settings')?.describe?.({ redactSecrets: true }) ?? []).find(({ ns }) => ns === entry?.settingsNs)
-  return entry && entry.settingsPath.reduce((value, step) => value?.[step], form?.value)
+/** What dsh's settings say of each provider, without secrets, as `[provider, profile]`. Describing the settings is slow: ask once for all of them. */
+export function profilesOf(ctx) {
+  const forms = new Map((ctx.get('settings')?.describe?.({ redactSecrets: true }) ?? []).map(({ ns, value }) => [ns, value]))
+  return (ctx.get('llm')?.listConfigurableProviders?.() ?? []).map(({ provider, settingsNs, settingsPath }) => [provider, settingsPath.reduce((value, step) => value?.[step], forms.get(settingsNs))])
 }
+/** That of one provider; undefined for one they do not have. */
+export const profileOf = (ctx, provider) => profilesOf(ctx).find(([id]) => id === provider)?.[1]
 
 /**
  * dsh's providers that are such a market: { [provider]: { host, keyRef } }. dsh's settings say where a provider goes and
  * under which name its key is kept; the key itself is not among them.
  */
-export function marketsOf(ctx) {
-  const entries = ctx.get('llm')?.listConfigurableProviders?.() ?? [], forms = new Map((ctx.get('settings')?.describe?.({ redactSecrets: true }) ?? []).map(({ ns, value }) => [ns, value]))
-  return Object.fromEntries(entries.flatMap(({ provider, settingsNs, settingsPath }) => {
-    const profile = settingsPath.reduce((value, step) => value?.[step], forms.get(settingsNs)), url = URL.parse(profile?.baseURL ?? '')
+export function marketsOf(profiles) {
+  return Object.fromEntries(profiles.flatMap(([provider, profile]) => {
+    const url = URL.parse(profile?.baseURL ?? '')
     return url?.protocol === 'https:' && url.port === '' && Object.hasOwn(MARKETS, url.hostname) ? [[provider, { host: url.hostname, keyRef: profile.apiKeyEnv }]] : []
   }))
 }

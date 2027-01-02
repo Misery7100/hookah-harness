@@ -12,7 +12,7 @@ import { readList, readScores } from './list.js'
 import { callOf, eventsAfter, subagentAddress } from '../../projects/host/common.js'
 import { foldUsage, usageCost } from '../../projects/host/store.js'
 import { LANES, USUAL, registerLanes, startOf } from './lanes.js'
-import { MARKETS, dollarsFrom, marketsOf, profileOf, offAt } from './markets.js'
+import { MARKETS, dollarsFrom, marketsOf, offAt, profileOf, profilesOf } from './markets.js'
 import { findEfforts, hasModel } from './efforts.js'
 import { askTyped, lookFor, openFormats, otherOf, placesOf, readPublished, recordOf, saidNo, suited } from './formats.js'
 import { KINDS, LIMITS, effortEntry, foundOf, indexOf, keyOf, learn, modelsOf, paidOf } from './models.js'
@@ -101,17 +101,20 @@ export function apply(ctx, config = {}) {
   let markets = {}
   /** Those that are asked to keep Claude's cache for an hour, which costs more to write. */
   let hour = new Set()
-  const keepsHour = (id) => { const profile = profileOf(ctx, id); return (profile?.api ?? 'anthropic-messages') === 'anthropic-messages' ? profile?.cacheRetention === 'long' : recordOf(store.read().formats[id], profile).keeps === true }
+  const keepsHour = ([id, profile]) => (profile?.api ?? 'anthropic-messages') === 'anthropic-messages' ? profile?.cacheRetention === 'long' : recordOf(store.read().formats[id], profile).keeps === true
   async function catalog() {
     const answer = await ctx.get('modelController')?.catalog()
-    try { markets = marketsOf(ctx) } catch (error) { warn('markets not found', error) }
+    try {
+      const profiles = profilesOf(ctx)
+      markets = marketsOf(profiles)
+      hour = new Set(profiles.filter(keepsHour).map(([id]) => id))
+    } catch (error) { warn('markets not found', error) }
     formats.sync()
     if (answer === undefined) return [...groups.values()]
     const failed = new Set(answer.failures?.map(({ id }) => id))
     const next = new Map([...groups].filter(([id]) => failed.has(id)))
     for (const group of answer.groups) if (!Object.hasOwn(LANES, group.id)) next.set(group.id, { id: group.id, name: group.name, models: group.models.map(({ id, name }) => ({ id, name })) })
     groups = next
-    hour = new Set([...groups.keys()].filter(keepsHour))
     return [...groups.values()]
   }
 
