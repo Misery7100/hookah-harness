@@ -96,7 +96,7 @@ test('the level of thinking goes by the version of each Claude model (row 7)', (
 })
 
 test('what a provider publishes is read without its key (row 6)', async () => {
-  const asked = [], read = (answer, baseURL = `${AT}/v1`) => readPublished(baseURL, async (url, options) => { asked.push([url, options.headers]); return answer() })
+  const asked = [], read = async (answer, baseURL = `${AT}/v1`) => (await readPublished(baseURL, async (url, options) => { asked.push([url, options.headers]); return answer() })).said
   const rows = [{ model_name: OPUS, supported_endpoint_types: ['openai', 'anthropic'] }, { model_name: 'gpt-6', supported_endpoint_types: ['openai-response', 'image'] }, { model_name: GEMINI, supported_endpoint_types: ['gemini'] }, { model_name: 7 }, null]
   assert.deepEqual(await read(() => Response.json({ data: rows })), { [OPUS]: ['openai-completions', 'anthropic-messages'], 'gpt-6': ['openai-responses'], [GEMINI]: [GOOGLE] })
   assert.deepEqual(asked, [[`${AT}/api/pricing`, undefined]])
@@ -163,7 +163,7 @@ const inResponses = [{ type: 'response.created', response: { id: 'resp' } }, { t
 const inGemini = [{ candidates: [{ content: { role: 'model', parts: [{ text: 'thought', thought: true }] } }] }, { candidates: [{ content: { role: 'model', parts: [{ text: 'said', thoughtSignature: 'c2VhbGVk' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 10, cachedContentTokenCount: 4, candidatesTokenCount: 2, thoughtsTokenCount: 3, totalTokenCount: 15 } }].map((data) => `data: ${JSON.stringify(data)}\n\n`).join('')
 
 const seen = [], steps = []
-let status = 200, onClaude, ctx, formats, records, lanes, listed
+let status = 200, onClaude, ctx, formats, records, lanes, listed, keys, chosen
 const server = createServer(async (req, res) => {
   let body = ''
   for await (const part of req) body += part
@@ -182,9 +182,9 @@ before(async () => {
   ctx = new Context()
   await ctx.plugin(llm.default)
   await ctx.plugin(piAi, { providers: { gw: profile } })
-  formats = openFormats({ read: () => [['gw', profile, records]], warn: (what, error) => { throw error } })
+  formats = openFormats({ read: () => [['gw', profile, records, undefined, keys]], warn: (what, error) => { throw error } })
   await ctx.plugin({ name: 'formats', inject: ['llm', 'piAiProviders'], apply: (child) => { listed = child; formats.open(child) } })
-  lanes = registerLanes(ctx, { formats, models: () => [{ id: 'opus', name: 'Opus', sellers: [{ key: 'k', provider: 'gw', model: OPUS, seller: 'marin' }] }], pick: ({ tried }) => tried?.size ? { key: 'k2', provider: 'gw', model: 'gpt-6' } : { key: 'k', provider: 'gw', model: OPUS, seller: 'marin' }, failed: ({ tried, seller }) => { tried.add(seller.key); return true }, record: (step, { provider, model }, seller) => steps.push({ provider, model, seller: seller?.seller, cached: step.cached, wait: step.wait }) })
+  lanes = registerLanes(ctx, { formats, models: () => [{ id: 'opus', name: 'Opus', sellers: [{ key: 'k', provider: 'gw', model: OPUS, seller: 'marin' }] }], pick: ({ tried }) => chosen ? chosen : tried?.size ? { key: 'k2', provider: 'gw', model: 'gpt-6' } : { key: 'k', provider: 'gw', model: OPUS, seller: 'marin' }, failed: ({ tried, seller }) => { tried.add(seller.key); return true }, record: (step, { provider, model }, seller, key) => steps.push({ provider, model, seller: seller?.seller ?? key, cached: step.cached, wait: step.wait }) })
   lanes.show(true)
 })
 after(() => { server.close() })
@@ -281,6 +281,37 @@ test('Gemini in its own format: its thinking shows and goes back signed, its lev
   assert.deepEqual(steps.map(({ provider, cached }) => [provider, cached]), [['gw', 4], ['gw', 4]])
   delete records.gemini
   formats.sync()
+})
+
+test('a further key goes out with the calls for it alone, in the format of each model, and no failure moves one to another key (0182 rows 2, 3, 4)', async () => {
+  process.env.FORMATS_TEST_SECOND = 'second', process.env.FORMATS_TEST_THIRD = 'third'
+  const sentWith = () => seen.map(({ claude, headers, body }) => [claude, (headers['x-api-key'] ?? headers.authorization).split(' ').at(-1), body.model])
+  records = { own: [], found: otherOf({ api: 'openai-completions', baseURL: `http://127.0.0.1:${server.address().port}/v1` }) }
+  keys = { first: { models: ['gpt-6'] }, more: [{ id: 'aa', name: 'Two', ref: 'FORMATS_TEST_SECOND', models: [OPUS] }, { id: 'bb', name: 'Three', ref: 'FORMATS_TEST_THIRD', models: [OPUS, 'gpt-6'] }] }
+  formats.sync()
+  const first = await call('gw', OPUS, [user('one')])
+  await call('gw', OPUS, [user('one'), first.message, user('two')])
+  await call('gw', 'gpt-6', [user('one')])
+  assert.deepEqual(sentWith(), [[true, 'second', OPUS], [true, 'second', OPUS], [false, 'made-up', 'gpt-6']], 'outside a lane')
+  assert.equal(seen[1].body.messages[1].content.find(({ type }) => type === 'thinking')?.signature, 'signed')
+  seen.length = 0
+  for (const model of [OPUS, 'gpt-6']) { chosen = { key: 'k', provider: 'gw', model, seller: 'key:bb' }; await call('hookah-usual', 'opus', [user('one')]) }
+  assert.deepEqual(sentWith(), [[true, 'third', OPUS], [false, 'third', 'gpt-6']], 'through a lane')
+  assert.ok(seen.every(({ headers }) => headers['x-architect-rules'] === undefined), 'a key is no seller of a market')
+  assert.deepEqual(steps.map(({ seller }) => seller), ['key:aa', 'key:aa', undefined, 'key:bb', 'key:bb'])
+  // An address that does not serve the format, and a key that is gone.
+  seen.length = 0
+  status = 404
+  chosen = { key: 'k', provider: 'gw', model: OPUS, seller: 'key:bb' }
+  await call('hookah-usual', 'opus', [user('one')])
+  await call('hookah-usual', 'opus', [user('one')])
+  assert.deepEqual(sentWith(), [[true, 'third', OPUS], [false, 'third', OPUS], [false, 'third', OPUS]], 'as the settings say, and still with its own key')
+  seen.length = 0
+  keys = undefined
+  formats.sync()
+  await assert.rejects(async () => { const { finish } = await call('hookah-usual', 'opus', [user('one')]); throw new Error(finish.failure.message) }, /This key was removed/)
+  assert.equal(seen.length, 0)
+  chosen = undefined
 })
 
 test('a format that is removed is gone with the next call', async () => {

@@ -1089,6 +1089,77 @@ test('formats: a provider set up in Claude\'s format is offered Gemini\'s too, a
   b.stop()
 })
 
+test('keys: added once the provider takes it, changed, and taken away with all that was set for it; no answer has the key (0182)', async () => {
+  const OPUS = 'claude-opus-5-6', models = [OPUS, 'gpt-6'].map((id) => ({ id, name: id })), routes = new Map(), sent = []
+  const profiles = { gw: { baseURL: 'https://gw.example/v1', api: 'openai-completions', apiKeyEnv: 'GW', models }, rules: { baseURL: 'https://router.inference.ai.exchange/v1', api: 'openai-completions', apiKeyEnv: 'X', models } }
+  const b = bench({
+    web: { 'gw.example': async (url, init = {}) => {
+      if (init.method !== 'POST') return Response.json({ price_unit: 'per_1m_tokens', currency: 'USD', group_ratio: { cheap: 0.25, fine: 0.5, other: 1 }, data: [{ model_name: OPUS, quota_type: 0, input_price: 4, completion_ratio: 5, cache_ratio: 0.1, enable_groups: ['cheap', 'fine'], supported_endpoint_types: ['anthropic'] }] })
+      const key = init.headers['x-api-key'] ?? init.headers.authorization.split(' ')[1]
+      sent.push([url, key])
+      return key === 'sk-busy' ? new Response('{}', { status: 529 }) : key.startsWith('sk-') ? new Response(url.endsWith('/messages') ? 'data: {"type":"message_start"}\n\n' : 'data: {"choices":[]}\n\n') : new Response('{"error":{"message":"no such key"}}', { status: 401 })
+    } },
+    llm: { listConfigurableProviders: () => Object.keys(profiles).map((provider) => ({ provider, settingsNs: 'llm-pi-ai', settingsPath: ['providers', provider], declared: true })), listProviders: () => [] },
+    settings: { describe: () => [{ ns: 'llm-pi-ai', value: { providers: profiles } }] },
+    piAiProviders: { register: (id, route) => { routes.set(id, route); return Object.assign(() => routes.delete(id), { replace: (next) => routes.set(id, next) }) } },
+    modelController: { catalog: async () => ({ groups: Object.keys(profiles).map((id) => ({ id, name: id, models })), failures: [] }) },
+  })
+  b.secrets.GW = 'sk-first'
+  await b.call('state'); await wait(20)
+  const keys = (answer) => line(answer, 'gw').keys, bad = async (said) => (await b.call('key', { provider: 'gw', name: 'Cheap', models: [OPUS], ...said }))[1].error
+  const before = await b.call('state')
+  assert.deepEqual(keys(before).list, [{ id: '', name: 'First key', models: [OPUS, 'gpt-6'] }])
+  assert.deepEqual(keys(before).routes.map(({ id, models }) => [id, models]), [['cheap', [OPUS]], ['fine', [OPUS]]], 'not one that has none of its models')
+  assert.equal(line(before, 'rules').keys, undefined)
+  assert.match(await bad({}), /Paste the key/)
+  assert.match(await bad({ secret: 'wrong' }), /asked for claude/)
+  assert.match(await bad({ secret: 'sk-a', name: 'first KEY' }), /Another key has this name/)
+  assert.match(await bad({ secret: 'sk-a', route: 'other' }), /not on this route/)
+  assert.match((await b.call('key', { provider: 'rules', name: 'x', models: [OPUS], secret: 'sk-a' }))[1].error, /needs no further key/)
+  assert.equal(Object.keys(b.secrets).length, 1)
+  const added = await b.call('key', { provider: 'gw', name: 'Cheap', models: [OPUS], route: 'cheap', secret: ' sk-secret ' }), { id } = keys(added).list[1]
+  assert.deepEqual(keys(added).list[1], { id, name: 'Cheap', route: 'cheap', models: [OPUS] })
+  assert.deepEqual(sent.at(-1), ['https://gw.example/v1/messages', 'sk-secret'], 'asked in the format of its model')
+  const ref = Object.keys(b.secrets).find((name) => name.startsWith('HOOKAH_KEY_GW_'))
+  assert.equal(b.secrets[ref], 'sk-secret')
+  const sellers = async () => (await b.call('models'))[1].models.find((one) => one.sellers.some(({ model }) => model === OPUS)).sellers.map(({ seller, name, price }) => [seller, name, price?.miss])
+  assert.deepEqual(await sellers(), [[undefined, 'gw · First key', undefined], [`key:${id}`, 'gw · Cheap', 1]])
+  // A busy provider says nothing against a key; a new name and route leave it as it is.
+  await b.call('key', { provider: 'gw', name: 'Later', models: [OPUS], secret: 'sk-busy' })
+  await b.call('key', { provider: 'gw', id, name: 'Fine', models: [OPUS], route: 'fine' })
+  assert.equal(b.secrets[ref], 'sk-secret')
+  await b.call('key', { provider: 'gw', id: '', name: 'GPT', models: ['gpt-6'] })
+  assert.deepEqual((await sellers()).map(([, ...rest]) => rest), [['gw · Fine', 2], ['gw · Later', undefined]])
+  const all = JSON.stringify([await b.call('state'), await b.call('models'), b.warnings]) + readFileSync(join(b.root, 'store.json'), 'utf8')
+  assert.ok(!/sk-(secret|first|busy)/.test(all))
+  // Gone with its switch and its price, from dsh's key store too.
+  await b.call('seller', { key: JSON.stringify(['gw', OPUS, `key:${id}`]), used: false })
+  await b.call('price', { provider: 'gw', model: `${OPUS}@key:${id}`, miss: 1, hit: 1, output: 1 })
+  // Projects hears the price of the key that a call without a choice has, and nobody stumbles over a key without one.
+  assert.equal((await b.service.prices()).find(({ model }) => model === OPUS).miss, 1)
+  const unset = b.secrets[ref]
+  await b.call('unkey', { provider: 'gw', id })
+  assert.equal((await b.call('unkey', { provider: 'gw', id }))[0], 400)
+  assert.equal((await b.call('key', { provider: 'gw', id, name: 'Back', models: [OPUS], secret: unset }))[0], 400, 'one that is gone does not come back by an edit')
+  const store = JSON.parse(readFileSync(join(b.root, 'store.json'), 'utf8'))
+  assert.deepEqual([b.secrets[ref], store.own, store.off, store.keys.gw['https://gw.example/v1'].more.map(({ name }) => name)], [undefined, [], [], ['Later']])
+  assert.ok(![...routes.keys()].some((name) => name.endsWith(`@${id}`)))
+  // With another address none of them counts.
+  profiles.gw = { ...profiles.gw, baseURL: 'https://moved.example/v1' }
+  assert.equal(keys(await b.call('state')).list.length, 1)
+  assert.ok(![...routes.values()].some(({ apiKeyEnv }) => apiKeyEnv.startsWith('HOOKAH_KEY')))
+  profiles.gw = { ...profiles.gw, baseURL: 'https://gw.example/v1' }
+  assert.equal(keys(await b.call('state')).list.length, 2, 'back where they were given')
+  // The provider goes, and its keys with it.
+  assert.equal(Object.keys(b.secrets).filter((name) => name.startsWith('HOOKAH_KEY')).length, 1)
+  delete profiles.gw
+  b.events['settings/document-updated']('llm-pi-ai')
+  await wait(5)
+  assert.deepEqual([Object.keys(b.secrets), JSON.parse(readFileSync(join(b.root, 'store.json'), 'utf8')).keys], [['GW'], {}])
+  assert.deepEqual(b.warnings.filter((text) => /key|price/.test(text)), [])
+  b.stop()
+})
+
 test('formats: two dsh with one store; one that never had a provider does not take its formats away (0180)', async () => {
   const both = { web: { '.example': async (url, init = {}) => init.method === 'POST' ? new Response('data: {"choices":[]}\n\n') : new Response('', { status: 404 }) } }
   const dsh = (profiles, root) => bench({ ...both, ...root && { root },

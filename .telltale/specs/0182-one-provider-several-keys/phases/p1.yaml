@@ -1,0 +1,94 @@
+# telltale: the log of phase 1 of spec 0182: each departure, choice and close-out, in order.
+# Written only by the telltale command (telltale log plan|add|note, from the Claude Code plugin
+# github.com/morzecrew/telltale); never edit this file by hand.
+spec: 182
+phase: 1
+entries:
+- n: 1
+  at: "2027-01-02T19:41:28Z"
+  plan: |-
+    New host/keys.js: what is kept, checks, sellers and prices of keys (rows 1, 2, 5). formats.js: readPublished also gives routes and prices; openFormats registers a route per key and place, at() takes the key (row 3). lanes.js: no market rules for a key, a key's call never falls back to the first key's route (rows 2, 3). models.js: keys as sellers beside the first one (row 2). index.js: store field, actions key/unkey, state for the page, calls outside a lane (rows 1, 4, 7). Tests for each. Not settled by the spec: what becomes of a key's history when it is removed; what a model does that no key has.
+- n: 2
+  decision: 4
+  grade: ASSUMED
+  kind: resolved
+  at: "2027-01-02T19:45:53Z"
+  attempt: 1
+  claim: |-
+    a model that no key was given goes with the first key, so that none is left without one
+  evidence: plugins/providers/host/keys.js:19
+  action: decided
+- n: 3
+  decision: unlisted
+  grade: UNLISTED
+  class: spec-gap
+  at: "2027-01-02T19:45:53Z"
+  attempt: 1
+  claim: |-
+    the spec does not say what happens to a key that the provider refuses, or to what was set for a key that is removed
+  evidence: plugins/providers/host/index.js
+  action: decided
+  proposal: |-
+    ASSUMED: A key is kept only once the provider took it for one word of its first model; a busy or silent provider says nothing against it. Removing a key takes its secret out of dsh's key store, and its switch, its place on the page and its typed price with it; its calls stay counted.
+  options:
+  - "keep a key unasked: a typing mistake shows only when a session fails"
+  lean: ask once
+- n: 4
+  decision: 1
+  grade: ASSUMED
+  class: discovery
+  at: "2027-01-02T19:54:10Z"
+  attempt: 1
+  claim: |-
+    one record with its address lost the keys of the address before, and their secrets stayed behind with nothing pointing to them
+  evidence: plugins/providers/host/keys.js:14
+  action: departed
+  proposal: |-
+    ASSUMED: store.json keeps the further keys of a provider by its address, keys: { [provider]: { [address]: { first?: { name, route?, models? }, more: [{ id, name, ref, route?, models }] } } }; only those of the address in dsh's settings count. first.models is left out when it is for all. The key itself is in dsh's key store under ref and in no answer, log or file of Hookah's. A provider that is removed takes its further keys along, from the key store too.
+  options:
+  - "one record with its address: going back to an address finds nothing"
+  lean: by address
+- n: 5
+  decision: 4
+  grade: ASSUMED
+  class: spec-gap
+  at: "2027-01-02T19:54:10Z"
+  attempt: 1
+  claim: |-
+    outside a lane a session's next call goes with the key that is usual for the model then, which the owner can change meanwhile
+  evidence: plugins/providers/host/formats.js
+  action: departed
+  proposal: |-
+    ASSUMED: A call outside a lane goes with the first key when that is for the model or nobody was given it, else with the first further key that is. In a lane a session keeps its key as it keeps its seller; outside one it changes only when the owner changes what the keys are for.
+  options:
+  - |-
+    remember the key of each session outside lanes: one more thing kept for a case only an edit of the owner makes
+  lean: go by what the owner says now
+- n: 6
+  decision: 7
+  grade: ASSUMED
+  class: spec-gap
+  at: "2027-01-02T19:54:10Z"
+  attempt: 1
+  claim: |-
+    a provider set up in Gemini's own format has no formats of Hookah's, which the routes of keys are built on
+  evidence: plugins/providers/host/index.js
+  action: departed
+  proposal: |-
+    ASSUMED: AI Exchange, the providers dsh knows by itself and those set up in a format other than Claude's or OpenAI's get no further keys; what is left is read with the first key.
+  options:
+  - "routes for these too: a second way to build them, for a case nobody has"
+  lean: leave them out
+- n: 7
+  decision: 2
+  grade: ASSUMED
+  kind: resolved
+  at: "2027-01-02T19:54:10Z"
+  attempt: 1
+  claim: |-
+    a refused key rests alone and the next key of the provider goes on; a key this dsh has no secret of is no seller a lane takes
+  evidence: "`node --test plugins/providers/test/keys.test.js` 9 passed"
+  action: decided
+- n: 8
+  at: "2027-01-02T19:54:10Z"
+  review: "21 findings: 19 fixed, 2 logged (p1#5, p1#6)"

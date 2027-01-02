@@ -27,12 +27,15 @@ export function openChoice({ limits, empty = () => false, kindOf, now = Date.now
   /** When a session last called a plan, and when a seller, or a whole account, last failed somebody. */
   const uses = new Map(), stopped = new Map(), anew = new Set()
   const fresh = (at) => at !== undefined && now() - at < REST_MS
-  const account = (provider) => `account ${provider}`, rests = ({ key, provider }) => fresh(stopped.get(key)) || fresh(stopped.get(account(provider)))
+  const rests = (seller) => fresh(stopped.get(seller.key)) || fresh(stopped.get(account(seller)))
+  /** Each of the owner's keys at a provider is refused on its own (0182 row 2). */
+  const account = ({ provider, key }) => `account ${provider} ${/"(key:[^"]+)"\]$/.exec(key)?.[1] ?? ''}`
   /** A seller failed somebody: it rests, and with it every seller of an account that refuses. Gives those of this model. */
-  function stop(model, { key, provider }, failure) {
+  function stop(model, seller, failure) {
+    const { key } = seller
     stopped.set(key, now())
-    if (ofAccount(failure)) stopped.set(account(provider), now())
-    return model.sellers.filter((one) => one.key === key || (ofAccount(failure) && one.provider === provider)).map((one) => one.key)
+    if (ofAccount(failure)) stopped.set(account(seller), now())
+    return model.sellers.filter((one) => one.key === key || (ofAccount(failure) && account(one) === account(seller))).map((one) => one.key)
   }
 
   const use = ({ plan, provider }, sessionId) => { if (plan && sessionId !== undefined) uses.set(JSON.stringify([provider, sessionId]), now()) }
@@ -120,7 +123,7 @@ export function openChoice({ limits, empty = () => false, kindOf, now = Date.now
     served({ sessionId, purpose }, seller) {
       use(seller, sessionId)
       stopped.delete(seller.key)
-      stopped.delete(account(seller.provider))
+      stopped.delete(account(seller))
       if (kindOf({ sessionId, purpose }) !== 'small') sessions.get(sessionId)?.left.clear()
     },
     /** A title, a summary and the like: dsh has no second try for them. Who failed is added to `tried`; gives whether another seller may mend it. */

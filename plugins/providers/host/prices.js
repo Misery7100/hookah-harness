@@ -1,4 +1,5 @@
 /** Which price a model has, and the check of one the owner typed (0158 rows 4, 6). No input or output of its own. */
+import { pricedAs } from './keys.js'
 import { isClaude } from './efforts.js'
 
 /** dsh's providers that models.dev lists under another name. */
@@ -118,13 +119,21 @@ export const withWrite = (price, model, hour = false) => price && isClaude(model
 /**
  * The price in force: { miss, hit, output, write?, hours, peakFactor, except, source, hoursFrom }, or undefined when none is
  * known. What the owner typed wins: an own price has their hours or none, a list price theirs or else its provider's.
- * @param lists - { prices, deepseek, qwen, holidays, markets } as last read; markets by provider: { name, models } (0158 row 25); `hour` the
+ * @param lists - { prices, deepseek, qwen, holidays, markets, routes } as last read; routes by provider what its models cost with the routes of its keys (0182 row 5); markets by provider: { name, models } (0158 row 25); `hour` the
  * providers that are asked to keep Claude's cache for an hour.
  */
 export const priceOf = (lists, own, provider, model) => withWrite(readPrice(lists, own, provider, model), model, lists.hour?.has(provider))
+/** The price of a model with one of the provider's keys: what the owner typed for that key, what its route costs, or what the provider costs (0182 row 5). */
+export function keyPrice(lists, own, provider, model, seller) {
+  if (seller === undefined) return priceOf(lists, own, provider, model)
+  const name = pricedAs(model, seller), typed = own.find((one) => one.provider === provider && one.model === name), route = lists.routes?.[provider]?.[name]
+  return priceOf({ ...lists, routes: route && { [provider]: { [model]: route } } }, typed ? [{ ...typed, model }] : route ? [] : own, provider, model)
+}
 function readPrice(lists, own, provider, model) {
   const said = own.find((one) => one.provider === provider && one.model === model)
   if (said?.miss !== undefined) return { miss: said.miss, hit: said.hit, output: said.output, hours: said.hours, peakFactor: said.peakFactor, source: { kind: 'own' } }
+  const routed = Object.hasOwn(lists.routes?.[provider] ?? {}, model) ? lists.routes[provider][model] : undefined
+  if (routed) { const { route, ...sold } = routed; return { ...sold, hours: said?.hours ?? '', peakFactor: said?.hours ? said.peakFactor : 1, source: { kind: 'route', name: route } } }
   const { name, models } = lists.markets?.[provider] ?? {}, { of, holidays, ...sold } = models && Object.hasOwn(models, model) ? models[model] : {}
   if (of) return { ...sold, hours: said?.hours || sold.hours || '', peakFactor: said?.hours ? said.peakFactor : sold.peakFactor ?? 1, source: { kind: 'market', name, of }, ...sold.hours && !said?.hours && { hoursFrom: name, ...holidays && lists.holidays?.length > 0 && { except: lists.holidays } } }
   const list = listPrice(lists.prices ?? {}, provider, model)

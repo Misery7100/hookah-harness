@@ -1,6 +1,7 @@
 /** One provider, several formats (0180, 0181): which of its models is asked how and where, and the routes of dsh that do it. */
 import { NOT, hasModel, isClaude, isGemini, takesLevel } from './efforts.js'
 import { page } from './hours.js'
+import { routesIn, sellerOf, usualKey } from './keys.js'
 
 /** What the id of a route of ours starts with; the provider in dsh's settings and the place follow. */
 export const ROUTE = 'hookah-format:'
@@ -86,22 +87,26 @@ export function routeOf({ models, api, baseURL: _, compat, cacheRetention, model
   }))
 }
 
-/** The formats of each model where a provider tells them to everybody, as gateways of the "new-api" kind do; null where it does not. Throws where that is not known now. The key is not sent. */
+/**
+ * What a provider tells everybody, as gateways of the "new-api" kind do: `{ said, sells? }`, `said` the formats of each model, null where it does not tell them,
+ * and `sells` its routes with their prices (0182). Throws where that is not known now. The key is not sent.
+ */
 export async function readPublished(baseURL, fetch) {
   const { protocol, origin, hostname } = new URL(baseURL)
-  if (protocol !== 'https:') return null
-  let rows
+  if (protocol !== 'https:') return { said: null }
+  let answer
   try {
     const text = await (await page(fetch, `${origin}/api/pricing`, hostname)).text()
-    try { rows = JSON.parse(text)?.data } catch {}
+    try { answer = JSON.parse(text) } catch {}
   } catch (error) {
     // Such an address is not there, or not for everybody. Anything else says nothing.
-    if (error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) return null
+    if (error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) return { said: null }
     throw error
   }
-  if (!Array.isArray(rows) || rows.length > MOST_MODELS) return null
-  const said = Object.fromEntries(rows.flatMap((row) => typeof row?.model_name === 'string' && Array.isArray(row.supported_endpoint_types) ? [[row.model_name, row.supported_endpoint_types.flatMap((word) => Object.hasOwn(WORDS, word) ? [WORDS[word]] : [])]] : []))
-  return Object.keys(said).length > 0 ? said : null
+  const rows = answer?.data
+  if (!Array.isArray(rows) || rows.length > MOST_MODELS) return { said: null }
+  const sells = routesIn(answer), said = Object.fromEntries(rows.flatMap((row) => typeof row?.model_name === 'string' && Array.isArray(row.supported_endpoint_types) ? [[row.model_name, row.supported_endpoint_types.flatMap((word) => Object.hasOwn(WORDS, word) ? [WORDS[word]] : [])]] : []))
+  return { said: Object.keys(said).length > 0 ? said : null, ...sells && { sells } }
 }
 
 /** The models that would gain by one of `othersOf`: those it suits, without the ones that an entry of the owner or Gemini's format has. Gemini models come last, as they have a format of their own. */
@@ -118,11 +123,11 @@ export function saidNo(profile, record, said, other) {
 }
 
 /**
- * Whether a provider has one of `othersOf`, for the models that would gain by it: by what it publishes, else by one word of one of them.
+ * Whether a provider has one of `othersOf`, for the models that would gain by it: by what it publishes, else by one word of one of them. `key` is a key, or gives the one of a model.
  * @returns what goes into the format's part of the record, `{ found }`, `{ tried }` with the models that holds for, or `{}` where the published list says it; undefined where no model would gain. Throws where that is not known now, such as of a busy server.
  */
 export async function lookFor(profile, record, said, { id: place, ...other }, key, fetch) {
-  const wanted = suited(profile, record, said, { id: place, ...other }), before = partOf(record, place).found, ask = (at, model) => hasModel({ ...at, key, model, headers: profile.headers, patience: PATIENCE_MS }, fetch)
+  const wanted = suited(profile, record, said, { id: place, ...other }), before = partOf(record, place).found, ask = (at, model) => hasModel({ ...at, key: typeof key === 'function' ? key(model) : key, model, headers: profile.headers, patience: PATIENCE_MS }, fetch)
   if (wanted.length === 0) return undefined
   // An address the owner gave this format is asked, whatever is published for the usual one, and stays theirs whatever it answers.
   const typed = before?.api === other.api && before.baseURL !== other.baseURL ? before : undefined
@@ -160,33 +165,42 @@ export async function askTyped(typed, { api: set, key, models, headers }, fetch)
 
 /**
  * The routes for the formats of all providers.
- * @param read `() => [[provider, profile, record, said]]`, as they stand now.
+ * @param read `() => [[provider, profile, record, said, keys]]`, as they stand now. Each further key has a route of its own for every place (0182 row 3).
  */
 export function openFormats({ read, warn }) {
   let registry, syncing = false
   /**
-   * By its id a route, `{ id, text, handle, quiet, down }`, and by `provider/model` the one it goes through. With other settings it is another
+   * By its id a route, `{ id, text, handle, quiet, seller, settings, down }`, `settings` the one of its key that is asked as dsh's settings say, and by `provider/model` the one it goes through. With other settings it is another
    * one, so that what a call learned of an address holds for that address alone; `down` is `{ until, at, why }` while it is left alone.
    */
   const held = new Map(), resting = (route) => route?.down?.until > Date.now()
-  let at = new Map()
-  const pair = (provider, model) => JSON.stringify([provider, model])
+  let at = new Map(), usual = new Map()
+  const pair = (provider, model, seller) => JSON.stringify([provider, model, seller ?? null])
+  /** The routes of a place, of all keys. */
+  const ofPlace = (provider, place) => { const id = `${ROUTE}${provider}:${place}`; return [...held.values()].filter((one) => one.id === id || one.id.startsWith(`${id}@`)) }
   function sync() {
+    usual = new Map(read().flatMap(([provider, { models }, , , keys]) => keys?.more.length > 0 ? models.flatMap(({ id }) => { const key = usualKey(keys, id); return key ? [[pair(provider, id), sellerOf(key)]] : [] }) : []))
     // dsh tells of each new route at once, and who hears it may come back here.
     if (registry === undefined || syncing) return
     syncing = true
     try {
       const next = new Map(), wanted = new Set()
-      for (const [provider, profile, record, said] of read()) {
-        for (const place of placesOf(profile, record, said)) {
-          if (place.id === '' || place.models.length === 0) continue
-          const id = `${ROUTE}${provider}:${place.id}`, route = routeOf(profile, place, record.keeps), text = JSON.stringify(route), before = held.get(id)
+      for (const [provider, all, record, said, keys = { more: [] }] of read()) for (const key of [undefined, ...keys.more]) {
+        const seller = key && sellerOf(key), models = all.models.filter(({ id }) => key === undefined || key.models.includes(id)), profile = key ? { ...all, apiKeyEnv: key.ref, models } : all
+        // The first key's calls go as dsh's settings say by themselves. Another key has a route for that, with all its models: for one whose own format is not served.
+        const places = placesOf(profile, record, said).filter(({ id, models }) => id === '' ? key !== undefined : models.length > 0)
+        for (const place of places) {
+          const id = `${ROUTE}${provider}:${place.id}${key ? `@${key.id}` : ''}`, route = routeOf(profile, place.id === '' ? { ...place, models: models.map(({ id }) => id) } : place, record.keeps), text = JSON.stringify(route), before = held.get(id)
+          const own = { id, text, quiet: place.quiet, seller, ...key && { settings: `${ROUTE}${provider}:@${key.id}` } }
           try {
-            if (before === undefined) held.set(id, { id, text, quiet: place.quiet, handle: registry.register(id, route) })
-            else if (before.text !== text) { before.handle.replace(route); held.set(id, { ...before, text, down: undefined }) }
+            if (before === undefined) held.set(id, { ...own, handle: registry.register(id, route) })
+            else if (before.text !== text) { before.handle.replace(route); held.set(id, { ...before, ...own, down: undefined }) }
           } catch (error) { warn(`a format of ${provider} not used`, error); continue }
           wanted.add(id)
-          for (const model of place.models) next.set(pair(provider, model), held.get(id))
+          for (const model of place.models) {
+            if (key) next.set(pair(provider, model, seller), held.get(id))
+            if (key?.id === usualKey(keys, model)?.id) next.set(pair(provider, model), held.get(id))
+          }
         }
       }
       // Calls stop going to a route before it is taken away.
@@ -200,14 +214,16 @@ export function openFormats({ read, warn }) {
     isRoute: (provider) => provider.startsWith(ROUTE),
     /** The provider of dsh's settings a route belongs to; any other one is its own. */
     home: (provider) => provider.startsWith(ROUTE) ? provider.slice(ROUTE.length, provider.lastIndexOf(':')) : provider,
-    /** The route a call for a model goes through, `{ id, quiet }`; undefined when it goes as dsh's settings say. */
-    at: (provider, model) => { const route = at.get(pair(provider, model)); return resting(route) ? undefined : route },
+    /** The route a call for a model goes through, `{ id, quiet, seller? }`, `seller` the further key it has; undefined when it goes as dsh's settings say, which is with the first key. Without a `seller` it is the key that is usual for the model. */
+    at: (provider, model, seller) => { const route = at.get(pair(provider, model, seller)); return resting(route) ? held.get(route.settings) : route },
+    /** The further key a call for a model has when nobody chose one; undefined where it is the first. */
+    keyOf: (provider, model) => usual.get(pair(provider, model)),
     /** The address does not serve this format now (0180 row 4). */
     fails: (route, why) => { route.down = { until: Date.now() + DOWN_MS, at: Date.now(), why } },
     /** Since when, and why, a place is left alone. */
-    downAt: (provider, place) => { const route = held.get(`${ROUTE}${provider}:${place}`); return resting(route) ? { at: route.down.at, why: route.down.why } : undefined },
+    downAt: (provider, place) => { const route = ofPlace(provider, place).find(resting); return route ? { at: route.down.at, why: route.down.why } : undefined },
     /** Use a place of a provider again at once. */
-    again: (provider, place) => { const route = held.get(`${ROUTE}${provider}:${place}`); if (route !== undefined) route.down = undefined },
+    again: (provider, place) => { for (const route of ofPlace(provider, place)) route.down = undefined },
     /** Begin, with a context that has dsh's registry of routes; all of it ends with that context. */
     open(ctx) {
       registry = ctx.piAiProviders

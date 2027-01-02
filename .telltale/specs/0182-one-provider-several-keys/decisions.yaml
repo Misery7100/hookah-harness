@@ -1,0 +1,74 @@
+# telltale: the graded decision rows of spec 0182. Written only by the telltale command
+# (telltale row add|grade|amend|decline, from the Claude Code plugin github.com/morzecrew/telltale);
+# never edit this file by hand. LOCKED: code that contradicts the row halts the builder, who
+# asks the owner. ASSUMED: depart if building proves it wrong, and log it. OPEN: decide, and log it.
+spec: 182
+decisions:
+- id: 1
+  grade: ASSUMED
+  text: |-
+    store.json keeps the further keys of a provider by its address, keys: { [provider]: { [address]: { first?: { name, route?, models? }, more: [{ id, name, ref, route?, models }] } } }; only those of the address in dsh's settings count. first.models is left out when it is for all. The key itself is in dsh's key store under ref and in no answer, log or file of Hookah's. A provider that is removed takes its further keys along, from the key store too.
+  paths:
+  - "plugins/providers/host/**"
+  history:
+  - at: "2027-01-02T19:54:32Z"
+    field: text
+    was: |-
+      store.json keeps the further keys of a provider as keys: { [provider]: { at, first?: { route?, models? }, more: [{ id, name, ref, route?, models }] } }; they count only while at is the address in dsh's settings. The key itself is in dsh's key store under ref and in no answer, log or file of Hookah's.
+    why: keys of an address left behind could not be taken away
+    from: p1#4
+- id: 2
+  grade: ASSUMED
+  text: |-
+    A further key is a seller of its own, { provider, model, seller: 'key:<id>' }, with its own price, speed and switch, and lanes move between keys as between sellers. The first key stays the seller without a name inside, so what it did before still counts.
+  paths:
+  - "plugins/providers/host/**"
+- id: 3
+  grade: ASSUMED
+  text: |-
+    For a further key each place its models are asked at is a route of dsh, hookah-format:<provider>:<place>@<key>, with apiKeyEnv set to its ref; also the place of dsh's settings.
+  paths:
+  - plugins/providers/host/formats.js
+- id: 4
+  grade: ASSUMED
+  text: |-
+    A call outside a lane goes with the first key when that is for the model or nobody was given it, else with the first further key that is. In a lane a session keeps its key as it keeps its seller; outside one it changes only when the owner changes what the keys are for.
+  paths:
+  - "plugins/providers/host/**"
+  history:
+  - at: "2027-01-02T19:54:32Z"
+    field: text
+    was: |-
+      A call outside a lane goes with the first key when that is for the model, else with the first further key that is. A session that has a key keeps it.
+    why: only an edit of the owner changes the usual key
+    from: p1#5
+- id: 5
+  grade: ASSUMED
+  text: |-
+    The price of a key with a route is the provider's published list price times the factor of the route, where both are published in dollars. Without a route it is the price of the provider. A price the owner typed counts before both.
+  paths:
+  - "plugins/providers/host/**"
+- id: 6
+  grade: ASSUMED
+  text: |-
+    The page follows board 1A: Keys with a line for each key once there is a second one, the dialogs of boards 2 and 3, and each key as a seller on the page of a model.
+  paths:
+  - "plugins/providers/client/**"
+- id: 7
+  grade: ASSUMED
+  text: |-
+    AI Exchange, the providers dsh knows by itself and those set up in a format other than Claude's or OpenAI's get no further keys; what is left is read with the first key.
+  paths:
+  - "plugins/providers/**"
+  history:
+  - at: "2027-01-02T19:54:32Z"
+    field: text
+    was: |-
+      AI Exchange and the providers dsh knows by itself get no further keys; what is left is read with the first key.
+    why: "the routes of keys are built on Hookah's formats"
+    from: p1#6
+- id: 8
+  grade: ASSUMED
+  text: |-
+    A key is kept only once the provider took it for one word of its first model; a busy or silent provider says nothing against it. Removing a key takes its secret out of dsh's key store, and its switch, its place on the page and its typed price with it; its calls stay counted.
+  from: p1#3

@@ -12,11 +12,12 @@ import { readList, readScores } from './list.js'
 import { callOf, eventsAfter, subagentAddress } from '../../projects/host/common.js'
 import { foldUsage, usageCost } from '../../projects/host/store.js'
 import { LANES, USUAL, registerLanes, startOf } from './lanes.js'
+import { FIRST, checkKey, keySellers, keysOf, ofFirst, routePrices, sellerOf, usualKey } from './keys.js'
 import { MARKETS, dollarsFrom, marketsOf, offAt, profileOf, profilesOf } from './markets.js'
 import { findEfforts, hasModel, plainError } from './efforts.js'
 import { askTyped, lookFor, nameOf as formatName, openFormats, othersOf, partOf, placesOf, readPublished, recordOf, saidNo, suited, withPart } from './formats.js'
 import { KINDS, LIMITS, effortEntry, foundOf, indexOf, keyOf, learn, modelsOf, paidOf } from './models.js'
-import { checkOwn, isPlan, listed, priceOf } from './prices.js'
+import { checkOwn, isPlan, listed, keyPrice, priceOf } from './prices.js'
 import { quotaLeft, signInOf as qwenSignIn } from './qwen.js'
 import { openWork } from './work.js'
 
@@ -81,8 +82,8 @@ export function apply(ctx, config = {}) {
   // `own` is what the owner says about models' prices, `update` and `menu` are the switches of the page,
   // `names` what the owner calls a provider, by its id, `same` which model an unclear name is, `off` the sellers no lane
   // takes, `unseen` those of them the page leaves out, `hidden` the models left out of the page and the lanes, `limits` what the owner changed of LIMITS,
-  // `formats` in which other formats a provider's models are asked, by its id (0180 5.1).
-  const store = file(join(root, 'store.json'), { update: true, menu: true, own: [], names: {}, same: {}, off: [], unseen: [], hidden: [], limits: {}, formats: {} })
+  // `formats` in which other formats a provider's models are asked, by its id (0180 5.1), `keys` its further keys without their secrets (0182 5.1).
+  const store = file(join(root, 'store.json'), { update: true, menu: true, own: [], names: {}, same: {}, off: [], unseen: [], hidden: [], limits: {}, formats: {}, keys: {} })
   /** What was last read of each of LISTS: { at, value }. */
   const list = file(join(root, 'lists.json'), {})
   /** What each provider last said it has: { [provider]: { at, from, given } }, `from` the address it was asked at. */
@@ -91,7 +92,7 @@ export function apply(ctx, config = {}) {
   const published = file(join(root, 'formats.json'), {})
   const lists = () => {
     const known = Object.fromEntries(Object.entries(list.read()).map(([key, { value }]) => [key, value]))
-    return { ...known, hour, markets: Object.fromEntries(Object.entries(markets).map(([provider, { host }]) => [provider, { name: MARKETS[host].name, models: known[host] }])) }
+    return { ...known, hour, routes: keyring.prices, markets: Object.fromEntries(Object.entries(markets).map(([provider, { host }]) => [provider, { name: MARKETS[host].name, models: known[host] }])) }
   }
   const warn = (what, error) => ctx.logger?.warn?.(`hookah-providers: ${what}: ${error?.message ?? error}`)
 
@@ -99,6 +100,8 @@ export function apply(ctx, config = {}) {
   let groups = new Map()
   /** Which of them are markets: { [provider]: { host, keyRef } }. */
   let markets = {}
+  /** Of providers with several keys or a route: who sells their models, and what the routes make of the prices (0182). */
+  let keyring = { sellers: {}, prices: {}, usual: {}, missing: new Set() }
   /** Those that are asked to keep Claude's cache for an hour, which costs more to write. */
   let hour = new Set()
   const keepsHour = ([id, profile]) => (profile?.api ?? 'anthropic-messages') === 'anthropic-messages' ? profile?.cacheRetention === 'long' : recordOf(store.read().formats[id], profile).keeps === true
@@ -110,11 +113,12 @@ export function apply(ctx, config = {}) {
       hour = new Set(profiles.filter(keepsHour).map(([id]) => id))
     } catch (error) { warn('markets not found', error) }
     formats.sync()
-    if (answer === undefined) return [...groups.values()]
+    if (answer === undefined) { await readKeys(); return [...groups.values()] }
     const failed = new Set(answer.failures?.map(({ id }) => id))
     const next = new Map([...groups].filter(([id]) => failed.has(id)))
     for (const group of answer.groups) if (!Object.hasOwn(LANES, group.id)) next.set(group.id, { id: group.id, name: group.name, models: group.models.map(({ id, name }) => ({ id, name })) })
     groups = next
+    await readKeys()
     return [...groups.values()]
   }
 
@@ -127,22 +131,40 @@ export function apply(ctx, config = {}) {
       .map(({ provider, settingsPath }) => [provider, settingsPath.reduce((value, step) => value?.[step], form?.value)])
       .filter(([, profile]) => othersOf(profile).length > 0 && profile.models?.length > 0)
   }
+  /** The further keys of a provider now. One whose sellers are chosen by rules has none (0182 row 7). */
+  const mayHaveKeys = ({ baseURL }) => MARKETS[URL.parse(baseURL)?.hostname]?.sellers === undefined
+  const keysNow = (provider, profile) => mayHaveKeys(profile) ? keysOf(store.read().keys[provider], profile) : { more: [] }
+  const sellsNow = (provider, { baseURL }) => { const kept = published.read()[provider]; return kept?.from === baseURL ? kept.sells : undefined }
+  async function readKeys() {
+    try {
+      const all = addressed().map(([id, profile]) => [id, profile.models.map((one) => one.id), keysNow(id, profile), sellsNow(id, profile)])
+      // Another dsh may share this file and not the key store.
+      const refs = all.flatMap(([, , { more }]) => more.map(({ ref }) => ref)), has = await Promise.all(refs.map(async (ref) => credentials() === undefined || Boolean((await credentials().resolve(ref))?.value))), missing = new Set(refs.filter((_, i) => !has[i]))
+      for (const [, , keys] of all) keys.more = keys.more.map((one) => missing.has(one.ref) ? { ...one, missing: true } : one)
+      keyring = { missing, usual: Object.fromEntries(all.map(([id, ids, keys]) => [id, Object.fromEntries(ids.flatMap((model) => { const key = usualKey(keys, model); return key ? [[model, sellerOf(key)]] : [] }))])), sellers: Object.fromEntries(all.map(([id, ids, keys]) => [id, keySellers(keys, ids, nameOf(groups.get(id) ?? { id, name: id }))])), prices: Object.fromEntries(all.map(([id, ids, keys, sells]) => [id, routePrices(keys, ids, sells)])) }
+    } catch (error) { warn('keys not read', error) }
+  }
   /** What is known of a provider's formats now, as `placesOf` wants it. */
   function formatsNow(provider, profile) {
     const kept = published.read()[provider]
     return [profile, recordOf(store.read().formats[provider], profile), kept?.from === profile.baseURL ? kept.said : undefined]
   }
-  const formats = openFormats({ warn, read: () => addressed().map(([provider, profile]) => [provider, ...formatsNow(provider, profile)]) })
+  const formats = openFormats({ warn, read: () => addressed().map(([provider, profile]) => [provider, ...formatsNow(provider, profile), keysNow(provider, profile)]) })
   const addressOf = (provider) => {
     const profile = addressed().find(([id]) => id === provider)?.[1]
     if (profile === undefined) throw new Error('This provider has no address of its own with a format Hookah knows')
     return profile
   }
-  /** A provider's settings with its key. Both are of the same moment: a key that is put in with a new address never goes to the one before. */
+  /** A provider's settings with what gives the key of each model. Both are of the same moment: a key that is put in with a new address never goes to the one before. */
   async function keyed(provider) {
-    const profile = addressOf(provider), key = await secretOf(profile)
+    const profile = addressOf(provider)
+    return { profile, key: await secretsOf(provider, profile) }
+  }
+  /** Gives the key a model is asked with when nobody chose one, as a call outside a lane has it. */
+  async function secretsOf(provider, profile) {
+    const keys = keysNow(provider, profile), [own, ...more] = await Promise.all([secretOf(profile), ...keys.more.map(({ ref }) => secretOf({ apiKeyEnv: ref }))])
     unmoved(provider, profile)
-    return { profile, key }
+    return (model) => { const key = usualKey(keys, model); return key ? more[keys.more.indexOf(key)] : own }
   }
   const unmoved = (provider, before) => {
     const now = profileOf(ctx, provider)
@@ -157,12 +179,13 @@ export function apply(ctx, config = {}) {
   }
   /** What providers publish of their formats, once a day, or now for the one that is named. */
   async function readFormats(only) {
-    const kept = published.read(), due = addressed().filter(([id, { baseURL }]) => only === undefined ? kept[id]?.from !== baseURL || Date.now() - kept[id].at >= DAY : id === only)
+    // One that an older version wrote has no routes in it.
+    const kept = published.read(), due = addressed().filter(([id, { baseURL }]) => only === undefined ? kept[id]?.from !== baseURL || kept[id].form !== 2 || Date.now() - kept[id].at >= DAY : id === only)
     if (due.length === 0) return
     const news = await Promise.all(due.map(async ([id, { baseURL }]) => {
-      try { return [id, { at: Date.now(), from: baseURL, said: await readPublished(baseURL, fetch) }] } catch {
+      try { return [id, { form: 2, at: Date.now(), from: baseURL, ...await readPublished(baseURL, fetch) }] } catch {
         // One that is silent counts with what it said before, and is asked again in an hour.
-        return [id, { said: null, ...kept[id]?.from === baseURL && kept[id], from: baseURL, at: Date.now() - DAY + 60 * 60_000 }]
+        return [id, { said: null, ...kept[id]?.from === baseURL && kept[id], form: 2, from: baseURL, at: Date.now() - DAY + 60 * 60_000 }]
       }
     }))
     published.write({ ...published.read(), ...Object.fromEntries(news) })
@@ -173,6 +196,7 @@ export function apply(ctx, config = {}) {
   /** The record after the owner removed one of the formats beside that of dsh's settings. */
   const withoutFormat = (record, { id, api }) => withPart(record, id, { ...partOf(record, id), off: api })
   const keepFormats = (provider, { baseURL }, record) => { change({ formats: { ...store.read().formats, [provider]: { ...record, at: baseURL } } }); formats.sync() }
+  const keepKeys = (provider, { baseURL }, keys) => { const { keys: kept } = store.read(); change({ keys: { ...kept, [provider]: { ...kept[provider], [baseURL]: keys } } }); formats.sync() }
   /** What the page says of a provider's formats; undefined for one that has none beside dsh's settings. */
   function formatsOf(provider, all) {
     const found = all.find(([id]) => id === provider)
@@ -191,6 +215,17 @@ export function apply(ctx, config = {}) {
     return { api: profile.api, places: places.filter(({ models }) => models.length > 0), looks, keeps: record.keeps === true }
   }
 
+  /** What the page says of a provider's keys, never the keys themselves; undefined where there can be one alone. */
+  function keysFor(provider, all) {
+    const profile = all.find(([id]) => id === provider)?.[1]
+    if (profile === undefined || !mayHaveKeys(profile)) return undefined
+    const keys = keysNow(provider, profile), { routes = {}, models: sold = {} } = sellsNow(provider, profile) ?? {}, ids = profile.models.map(({ id }) => id)
+    const line = ({ id = '', name = FIRST, ref, route, models: of }) => ({ id, name, ...route !== undefined && { route }, models: of, ...keyring.missing.has(ref) && { missing: true } })
+    // Of the routes only those that have a model of this provider.
+    const open = Object.entries(routes).map(([id, { factor, says }]) => ({ id, factor, ...says && { says }, models: ids.filter((model) => sold[model]?.on.includes(id)) })).filter(({ models }) => models.length > 0)
+    return { list: [line({ ...keys.first, models: ofFirst(keys, ids) }), ...keys.more.map((one) => line({ ...one, models: ids.filter((id) => one.models.includes(id)) }))], routes: open.sort((a, b) => a.factor - b.factor), unsold: ids.filter((id) => sold[id] === undefined) }
+  }
+
   // ---- prices ----
 
   /**
@@ -199,15 +234,16 @@ export function apply(ctx, config = {}) {
    */
   async function prices() {
     const all = await catalog(), { own } = store.read(), known = lists()
-    const pairs = [...all.flatMap((group) => group.models.map((model) => [group.id, model.id])), ...own.map((one) => [one.provider, one.model])]
+    const pairs = [...all.flatMap((group) => group.models.map((model) => [group.id, model.id])), ...own.filter(({ model }) => !model.includes('@key:')).map((one) => [one.provider, one.model])]
     return [...new Map(pairs.map((pair) => [JSON.stringify(pair), pair])).values()].flatMap(([provider, model]) => {
-      const price = priceOf(known, own, provider, model)
+      // That of the key a call without a choice goes with.
+      const price = keyPrice(known, own, provider, model, keyring.usual[provider]?.[model])
       const { source, hoursFrom, ...numbers } = price ?? {}
       return [{ provider, model, ...numbers }]
     })
   }
   /** What the sellers inside the markets ask, each as a model of its own, '<model>@<seller>' (0177 row 3). */
-  const sellerPrices = () => models.flatMap(({ sellers }) => sellers).filter(({ seller }) => seller !== undefined)
+  const sellerPrices = () => models.flatMap(({ sellers }) => sellers).filter(({ seller, price }) => seller !== undefined && price !== undefined)
     .map(({ provider, model, seller, price: { source, hoursFrom, ...numbers } }) => ({ provider, model: `${model}@${seller}`, ...numbers }))
 
   // ---- models and their sellers (0177) ----
@@ -240,7 +276,7 @@ export function apply(ctx, config = {}) {
     const groups = await Promise.all(all.map(async (group) => ({ ...group, name: nameOf(group), models: await Promise.all(group.models.map(async (model) => { const efforts = await effortsOf(group.id, model.id); return { ...model, ...efforts && { efforts } } })) })))
     // Read only now: what the owner changed while dsh was asked counts.
     const { own, same, off, unseen, hidden } = store.read(), known = () => JSON.stringify(forLanes().map(({ id, name, sellers }) => [id, name, sellers.map(({ key, efforts }) => [key, efforts])]))
-    models = modelsOf({ groups, lists: lists(), offers: list.read().offers?.value, kept: { own, same, off, unseen }, learned: learn(work.steps()) }).map((model) => ({ ...model, ...hidden.includes(model.id) && { hidden: true }, lanes: Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, choice.first({ ...model, all: model.sellers, sellers: model.sellers.filter(silent) }, kind)])) }))
+    models = modelsOf({ groups, lists: lists(), offers: list.read().offers?.value, keys: keyring.sellers, kept: { own, same, off, unseen }, learned: learn(work.steps()) }).map((model) => ({ ...model, ...hidden.includes(model.id) && { hidden: true }, lanes: Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, choice.first({ ...model, all: model.sellers, sellers: model.sellers.filter(silent) }, kind)])) }))
     // Against what dsh was told last: a limit that leaves sellers out counts before this runs.
     const now = known()
     if (now !== offered) { offered = now; lanes?.changed() }
@@ -274,7 +310,7 @@ export function apply(ctx, config = {}) {
     await survey()
     const offers = foundOf({ provider, off: offAt(baseURL), given, lists: known, kept: store.read(), all: models, learned: learn(work.steps()) })
     // For one that is being added: in which format each will be asked, where the provider publishes it.
-    const profile = { baseURL, api, models: given }, said = api !== undefined && othersOf(profile).length > 0 && store.read().update ? await readPublished(baseURL, fetch).catch(() => null) : null
+    const profile = { baseURL, api, models: given }, said = api !== undefined && othersOf(profile).length > 0 && store.read().update ? (await readPublished(baseURL, fetch).catch(() => undefined))?.said ?? null : null
     const beside = said === null ? [] : placesOf(profile, recordOf(undefined, profile), said).filter(({ id, quiet }) => id !== '' && !quiet)
     return { models: offers, formats: Object.fromEntries(beside.flatMap(({ api, models }) => models.map((id) => [id, api]))) }
   }
@@ -314,8 +350,7 @@ export function apply(ctx, config = {}) {
     if (typeof model !== 'string' || model === '') throw new Error('Say which model')
     const profile = profileOf(ctx, provider), { baseURL, api } = profile ?? {}
     if (typeof baseURL !== 'string') throw new Error('This provider has no address of its own to ask')
-    const key = await secretOf(profile)
-    unmoved(provider, profile)
+    const key = (await secretsOf(provider, profile))(model)
     const { efforts: levels, why } = await findEfforts({ baseURL, api, ...placeOf(provider, model), key, model }, fetch)
     return levels ? { efforts: levels, entry: effortEntry(levels, 'none') } : { why }
   }
@@ -324,7 +359,7 @@ export function apply(ctx, config = {}) {
     // The models that differ in the level alone stand in the row of the settings' format.
     const { profile, key } = await keyed(provider), one = placesOf(...formatsNow(provider, profile)).find(({ id, quiet, models }) => (id === place || (quiet && place === '')) && models.length > 0)
     if (one === undefined) throw new Error('No model is asked there')
-    const { has, why } = await hasModel({ api: one.api, baseURL: one.baseURL, key, model: one.models[0], headers: profile.headers }, fetch)
+    const { has, why } = await hasModel({ api: one.api, baseURL: one.baseURL, key: key(one.models[0]), model: one.models[0], headers: profile.headers }, fetch)
     if (has) formats.again(provider, place)
     return has ? {} : { why }
   }
@@ -334,8 +369,7 @@ export function apply(ctx, config = {}) {
     if (!/^[\x21-\x7e]{1,200}$/.test(model)) throw new Error('Type the name as the provider writes it, without spaces')
     const entry = ctx.get('llm')?.listConfigurableProviders?.().find((one) => one.provider === provider)
     if (entry?.settingsNs !== CHOSEN) throw new Error('dsh itself says which models this provider has')
-    const profile = profileOf(ctx, provider), { baseURL = entry.defaultBaseURL, api, headers } = profile ?? {}, key = await secretOf(profile)
-    unmoved(provider, profile)
+    const profile = profileOf(ctx, provider), { baseURL = entry.defaultBaseURL, api, headers } = profile ?? {}, key = (await secretsOf(provider, profile))(model)
     const { has, why } = await hasModel({ baseURL, api, ...placeOf(provider, model), key, model, headers }, fetch)
     return has ? { has, offer: (await found({ provider, baseURL, models: [{ id: model }] })).models[0] } : { why }
   }
@@ -381,9 +415,9 @@ export function apply(ctx, config = {}) {
     lanes = registerLanes(ctx, {
       formats,
       models: forLanes, pick, next: choice.next, failed: choice.failed, note, ready: Promise.race([start(), new Promise((go) => { late = setTimeout(go, 20_000); late.unref?.() })]),
-      record: (step, options, seller) => {
-        const { provider, model } = options, who = seller?.provider === provider ? seller.seller : undefined, name = `${provider}/${model}@${who}`
-        if (!seller?.trial) choice.served(options, seller ?? { provider, plan: isPlan(provider) })
+      record: (step, options, seller, inside) => {
+        const { provider, model } = options, who = (seller?.provider === provider ? seller.seller : undefined) ?? inside, name = `${provider}/${model}@${who}`
+        if (!seller?.trial) choice.served(options, seller ?? { provider, key: keyOf({ provider, model, seller: who }), plan: isPlan(provider) })
         try { work.add({ ...step, kind: seller?.trial ? 'trial' : kindOf(options), provider, model, ...who !== undefined && { seller: who } }) } catch (error) { warn('a call not written down', error) }
         // Of a seller nobody has timed a few calls say how fast it is, and its session waits for that (0178 row 2).
         if (!seller?.trial && step.out >= 20 && Date.now() - surveyed > SOON_MS && models.some(({ sellers }) => sellers.some((one) => one.key === keyOf({ provider, model, seller: who }) && one.kinds[kindOf(options)].step === undefined))) survey().catch((error) => warn('models not read', error))
@@ -409,8 +443,10 @@ export function apply(ctx, config = {}) {
       if (ns !== CHOSEN) return
       // One that is removed takes along what was said of its formats: added anew, its key goes nowhere it was not given for. One that was
       // never here may be another dsh's, which keeps its own in the same file.
-      const now = there(), { formats: kept } = store.read(), gone = now === undefined ? [] : [...here].filter((id) => !now.has(id) && Object.hasOwn(kept, id))
-      if (gone.length > 0) change({ formats: Object.fromEntries(Object.entries(kept).filter(([id]) => !gone.includes(id))) })
+      const now = there(), { formats: kept, keys } = store.read(), gone = now === undefined ? [] : [...here].filter((id) => !now.has(id) && (Object.hasOwn(kept, id) || Object.hasOwn(keys, id)))
+      const without = (all) => Object.fromEntries(Object.entries(all).filter(([id]) => !gone.includes(id)))
+      if (gone.length > 0) change({ formats: without(kept), keys: without(keys) })
+      for (const { ref } of gone.flatMap((id) => Object.values(keys[id] ?? {}).flatMap(({ more = [] }) => more))) credentials()?.unset(ref).catch((error) => warn('a key not taken away', error))
       here = now ?? here
       formats.sync()
     })
@@ -556,7 +592,7 @@ export function apply(ctx, config = {}) {
         const { asked, ...left } = readings.get(id) ?? { state: readerOf(id) === undefined ? 'unknown' : 'reading' }
         const usual = usualName({ id, name }), shown = nameOf({ id, name })
         // `renamed`: dsh's own menu may say another name; dsh's account it calls by a translated one.
-        return { id, name: shown, usual, renamed: Object.hasOwn(names, id) || shown !== name, plan: isPlan(id), connects: Object.hasOwn(CONSOLES, id), left, formats: formatsOf(id, set), models: models.map((model) => ({ ...model, price: priceOf(known, own, id, model.id), list: priceOf(known, [], id, model.id) })) }
+        return { id, name: shown, usual, renamed: Object.hasOwn(names, id) || shown !== name, plan: isPlan(id), connects: Object.hasOwn(CONSOLES, id), left, formats: formatsOf(id, set), keys: keysFor(id, set), models: models.map((model) => ({ ...model, price: keyPrice(known, own, id, model.id, keyring.usual[id]?.[model.id]), list: keyPrice(known, [], id, model.id, keyring.usual[id]?.[model.id]) })) }
       }),
     }
   }
@@ -671,7 +707,7 @@ export function apply(ctx, config = {}) {
       if (!['https:', URL.parse(profile.baseURL).protocol].includes(protocol) || username) throw new Error('An address starts with https://')
       const ids = Array.isArray(wanted) ? profile.models.map(({ id }) => id).filter((id) => wanted.includes(id)) : []
       if (ids.length === 0) throw new Error('Choose at least one model')
-      const way = await askTyped(typed, { api: profile.api, key, models: ids, headers: profile.headers }, fetch)
+      const way = await askTyped(typed, { api: profile.api, key: key(ids[0]), models: ids, headers: profile.headers }, fetch)
       unmoved(provider, profile)
       // Read only now: what was changed while the address was asked counts.
       const { own, ...record } = recordOf(store.read().formats[provider], profile), others = own.filter(({ id }) => id !== place)
@@ -697,6 +733,55 @@ export function apply(ctx, config = {}) {
       const profile = addressOf(provider)
       if (profile.api === 'anthropic-messages') throw new Error("dsh's own settings have this for a provider in Claude's format")
       keepFormats(provider, profile, { ...recordOf(store.read().formats[provider], profile), keeps: on })
+    },
+    /** A key beside the first one, or what the owner says of one there is; the first has the id '' and its secret in dsh's settings (0182). */
+    async key({ provider, id, name, models: wanted, route, secret }) {
+      const profile = addressOf(provider), typed = typeof secret === 'string' ? secret.trim() : ''
+      if (!mayHaveKeys(profile)) throw new Error('This provider chooses its sellers by rules and needs no further key')
+      const said = checkKey({ name, models: wanted, route }, profile, sellsNow(provider, profile)), first = id === ''
+      if (!sound(typed) || typed.length > 1000) throw new Error('The key has characters that cannot be sent')
+      if (id === undefined && typed === '') throw new Error('Paste the key')
+      if (first && typed !== '') throw new Error("The first key is changed in the provider's settings")
+      if (credentials() === undefined) throw new Error('dsh has no key store here')
+      // Read each time it counts: another window may have changed the keys meanwhile.
+      const current = () => {
+        const keys = keysNow(provider, profile), old = keys.more.find((one) => one.id === id)
+        if (id !== undefined && !first && old === undefined) throw new Error('This key is not known now')
+        if ([...keys.more.filter((one) => one.id !== id), ...first ? [] : [{ name: keys.first?.name ?? FIRST }]].some((one) => one.name.toLowerCase() === said.name.toLowerCase())) throw new Error('Another key has this name')
+        return { keys, old }
+      }
+      const { old } = current(), fresh = id || randomUUID().slice(0, 8), ref = old?.ref ?? `HOOKAH_KEY_${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${fresh.toUpperCase()}`
+      if (typed !== '') {
+        // One word of its first model says whether the key is taken. A busy server says nothing against it.
+        const { api, baseURL } = placeOf(provider, said.models[0]) ?? profile, { has, why, unsure } = await hasModel({ api, baseURL, key: typed, model: said.models[0], headers: profile.headers }, fetch)
+        if (!has && unsure !== 'busy') throw new Error(`${why}, asked for ${said.models[0]}`)
+        unmoved(provider, profile)
+        current()
+      }
+      const before = typed !== '' && old ? (await credentials().resolve(ref))?.value : undefined
+      if (typed !== '') await credentials().set(ref, typed)
+      try {
+        const { keys } = current(), one = { id: fresh, ref, ...said }, { models: ids, ...rest } = said
+        // A first key that is for all models is so for those that come later too.
+        keepKeys(provider, profile, first ? { ...keys, first: ids.length === profile.models.length ? rest : said } : { ...keys, more: old ? keys.more.map((each) => each.id === id ? one : each) : [...keys.more, one] })
+      } catch (error) {
+        // No secret stays that nothing points to.
+        if (typed !== '') await (before ? credentials().set(ref, before) : credentials().unset(ref))
+        throw error
+      }
+      await survey()
+      await tell()
+    },
+    /** Takes a further key away, from dsh's key store first, with what was set for it as a seller. Its calls stay counted. */
+    async unkey({ provider, id }) {
+      const profile = addressOf(provider), gone = keysNow(provider, profile).more.find((one) => one.id === id)
+      if (gone === undefined) throw new Error('This key is not known now')
+      await credentials()?.unset(gone.ref)
+      const mine = (key) => { const [whose, , seller] = JSON.parse(key); return whose === provider && seller === sellerOf(gone) }, { own, off, unseen } = store.read(), keys = keysNow(provider, profile)
+      change({ own: own.filter((one) => one.provider !== provider || !one.model.endsWith(`@${sellerOf(gone)}`)), off: off.filter((key) => !mine(key)), unseen: unseen.filter((key) => !mine(key)) })
+      keepKeys(provider, profile, { ...keys, more: keys.more.filter((one) => one.id !== id) })
+      await survey()
+      await tell()
     },
     async refresh({ provider }) {
       if (readerOf(provider) === undefined) throw new Error('What is left there is not known')

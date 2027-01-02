@@ -1,6 +1,7 @@
 /** Every model once with all who sell it, and what each of them costs and how fast it is (0177). No input or output of its own. */
+import { isKey } from './keys.js'
 import { priceFactor } from '../../projects/host/store.js'
-import { isPlan, listed, priceOf, withWrite } from './prices.js'
+import { isPlan, listed, keyPrice, priceOf, withWrite } from './prices.js'
 
 /**
  * The kinds of work, each with the mix that counts until the owner's own is known: of 100 tokens the new, the cached and
@@ -155,16 +156,19 @@ const stepOf = (wait, rate, tokens) => wait + 1000 * tokens / rate
  * Every model with its sellers.
  * @param groups dsh's providers `[{ id, name, models: [{ id, name, efforts? }] }]`, without the lanes.
  * @param lists as priceOf takes them. `offers` by provider and model: who sells it in a market.
+ * @param keys by provider and model: which of its keys sell it, where it has several (0182).
  * @param kept what the owner set: `{ own, same, off, unseen }`.
  */
-export function modelsOf({ groups, lists, offers = {}, kept: { own = [], same = {}, off = [], unseen = [] } = {}, learned = learn([]), now = Date.now() }) {
+export function modelsOf({ groups, lists, offers = {}, keys = {}, kept: { own = [], same = {}, off = [], unseen = [] } = {}, learned = learn([]), now = Date.now() }) {
   const rows = groups.flatMap((group) => group.models.flatMap((model) => {
     const of = canonical(lists.prices ?? {}, same, group.id, model.id, model.name), sold = offers[group.id]?.[model.id]
     const base = { provider: group.id, model: model.id, name: group.name, ...model.efforts && { efforts: model.efforts }, ...same[`${group.id}/${model.id}`] !== undefined && { said: true } }
     const levels = (given) => given === undefined ? model.efforts : (model.efforts ?? []).filter((id) => given.includes(id === 'off' ? 'none' : id) || given.includes(id))
     const sellers = sold?.length > 0
       ? sold.map(({ seller, name = seller, price, efforts, ...rest }) => ({ ...base, ...rest, seller, name, market: group.name, price: withWrite({ ...price, hours: '', peakFactor: 1 }, model.id, lists.hour?.has(group.id)), ...levels(efforts) && { efforts: levels(efforts) } }))
-      : [{ ...base, price: priceOf(lists, own, group.id, model.id), ...isPlan(group.id) && { plan: true } }]
+      : (keys[group.id]?.[model.id] ?? [{}]).map((key) => ({
+        ...base, ...key, price: keyPrice(lists, own, group.id, model.id, key.seller), ...isPlan(group.id) && { plan: true },
+      }))
     return sellers.map((seller) => ({ of, seller }))
   }))
   return [...Map.groupBy(rows, ({ of }) => of.id)].map(([id, same]) => {
@@ -193,7 +197,8 @@ export function paidOf(steps, models, plain = [], now = Date.now()) {
   const prices = new Map([...plain.filter(({ provider, miss }) => miss !== undefined && !isPlan(provider)).map((price) => [keyOf({ provider: price.provider, model: price.model }), price]),
     ...models.flatMap(({ sellers }) => sellers).filter(({ plan, price }) => price && !plan).map(({ key, price }) => [key, price])]), paid = {}
   for (const step of steps) {
-    const price = step.at > now - 7 * DAY ? prices.get(keyOf(step)) : undefined
+    // A key that was removed has no price of its own any more.
+    const price = step.at > now - 7 * DAY ? prices.get(keyOf(step)) ?? (isKey(step.seller) ? prices.get(keyOf({ ...step, seller: undefined })) : undefined) : undefined
     if (price) paid[step.provider] = (paid[step.provider] ?? 0) + priceFactor(price, step.at) * (step.fresh * price.miss + (step.wrote ?? 0) * ((price.write ?? price.miss) - price.miss) + step.cached * price.hit + step.out * price.output) / 1e6
   }
   return paid

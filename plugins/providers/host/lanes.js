@@ -1,5 +1,6 @@
 /** Lanes: providers of our own in dsh, which pass each call on to whoever sells the model (0177). */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { isKey } from './keys.js'
 import { capOf, rulesFor } from './markets.js'
 import { keyOf } from './models.js'
 import { timed } from './work.js'
@@ -61,7 +62,7 @@ export function together(infos) {
  * `models()` gives `[{ id, name, sellers: [{ key, name, provider, model, seller?, efforts? }] }]`, only sellers a lane may take; `pick({ lane, model, effort, sessionId,
  * purpose, last })` the seller of one call, at once, `last` being who gave the newest answer of this session. `ready` is
  * over when both can be asked. `next({ lane, model, effort, sessionId, failure })` is asked once dsh gave up on a seller: the line for
- * `note(session, line)`, or undefined when the turn is to fail. `record(step, options, seller)` hears of every call of this dsh that went well, through a lane or not.
+ * `note(session, line)`, or undefined when the turn is to fail. `record(step, options, seller, key)` hears of every call of this dsh that went well, through a lane or not, `key` being the provider's further key it went with.
  * Returns `{ show(on), changed(), ask(seller, options) }`: whether dsh lists the lanes, that their models are other ones now, and one call outside a session.
  */
 /**
@@ -96,7 +97,7 @@ async function begin(chunks, signal) {
 }
 
 /** Without formats beside those of dsh's settings. */
-const ONE_FORMAT = { isRoute: () => false, home: (provider) => provider, at: () => undefined }
+const ONE_FORMAT = { isRoute: () => false, home: (provider) => provider, at: () => undefined, keyOf: () => undefined }
 
 export function registerLanes(ctx, { models, pick, next: another = () => undefined, failed = () => false, note = () => {}, ready = Promise.resolve(), record = () => {}, formats = ONE_FORMAT }) {
   /** The seller whose call is being made, for the headers of that call alone. */
@@ -107,7 +108,7 @@ export function registerLanes(ctx, { models, pick, next: another = () => undefin
   ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
     const { provider, seller, cap = [] } = calling.getStore() ?? {}
     if (provider === formats.home(request.provider)) {
-      if (seller !== undefined) headers.set('x-architect-rules', JSON.stringify(rulesFor(seller)))
+      if (seller !== undefined && !isKey(seller)) headers.set('x-architect-rules', JSON.stringify(rulesFor(seller)))
       for (const [name, value] of cap) headers.set(name, value)
     }
     return next()
@@ -175,13 +176,14 @@ export function registerLanes(ctx, { models, pick, next: another = () => undefin
     try {
       const { head, failure, thrown } = await begin(chunks, signal)
       // A quiet one is at the address and in the format of the settings: the same again would say the same.
-      if (!route.quiet && [404, 405].includes(failure?.status)) { formats.fails(route, failure.message); over = true } else {
+      if (!route.quiet && route.settings !== route.id && [404, 405].includes(failure?.status)) { formats.fails(route, failure.message); over = true } else {
         if (thrown !== undefined) throw thrown
         yield* head
         yield* chunks
       }
     } finally { await chunks.return() }
-    if (over) yield* time(asSet())
+    // With a further key it is that key's own route, never the first one's (0182 row 3).
+    if (over) yield* time(route.settings ? ctx.llm.stream({ ...options, provider: route.settings, messages: options.messages.map(routed) }) : asSet())
   }
 
   // Here, and not in the adapter: before an adapter is called dsh cuts the call to what that provider takes, and takes
@@ -192,7 +194,9 @@ export function registerLanes(ctx, { models, pick, next: another = () => undefin
     if (options.messages.some(({ source }) => noteOf(source) !== undefined)) return ctx.llm.stream(direct(options, options))
     // The call was passed on below, and is written down there.
     if (formats.isRoute(options.provider)) return next()
-    const route = formats.at(options.provider, options.model), from = calling.getStore(), time = (chunks) => timed(chunks, (step) => record(step, options, from), from?.trial ? 50 : undefined)
+    const from = calling.getStore(), key = from?.provider === options.provider && isKey(from.seller) ? from.seller : from?.provider === options.provider ? undefined : formats.keyOf(options.provider, options.model)
+    const route = formats.at(options.provider, options.model, key), time = (chunks) => timed(chunks, (step) => record(step, options, from, route?.seller), from?.trial ? 50 : undefined)
+    if (key !== undefined && route === undefined) throw new Error('This key was removed, or cannot be used for this model now')
     return route === undefined ? time(next()) : inFormat(options, route, next, time)
   }, { global: true })
 
