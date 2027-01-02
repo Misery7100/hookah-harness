@@ -1,6 +1,6 @@
 /** Lanes: providers of our own in dsh, which pass each call on to whoever sells the model (0177). */
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { rulesFor } from './markets.js'
+import { capOf, rulesFor } from './markets.js'
 import { keyOf } from './models.js'
 import { timed } from './work.js'
 
@@ -105,8 +105,11 @@ export function registerLanes(ctx, { models, pick, next: another = () => undefin
   const started = () => { starting = false }
   ready.then(started, started)
   ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
-    const { provider, seller } = calling.getStore() ?? {}
-    if (seller !== undefined && provider === formats.home(request.provider)) headers.set('x-architect-rules', JSON.stringify(rulesFor(seller)))
+    const { provider, seller, cap = [] } = calling.getStore() ?? {}
+    if (provider === formats.home(request.provider)) {
+      if (seller !== undefined) headers.set('x-architect-rules', JSON.stringify(rulesFor(seller)))
+      for (const [name, value] of cap) headers.set(name, value)
+    }
     return next()
   })
 
@@ -150,7 +153,9 @@ export function registerLanes(ctx, { models, pick, next: another = () => undefin
         yield { type: 'finish', reason: { kind: 'error', failure: failure ?? { message: error.message, code: 'NO_SELLER' } } }
         return
       }
-      chunks = from(seller, direct(options, seller))
+      // Dear offers are turned down only while somebody else could take the call (0177 row 54).
+      const others = lane !== ONE && modelOf(lane, options.model).sellers.some(({ key, efforts }) => key !== seller.key && !tried.has(key) && (options.reasoningEffort === undefined || efforts?.includes(options.reasoningEffort)))
+      chunks = from(others ? { ...seller, cap: capOf(seller.price) } : seller, direct(options, seller))
       // The session's own calls are tried again by dsh, and by the hook below; of the others nobody would see to it.
       if (purpose === 'assistant' || lane === ONE) break
       ;({ head, failure, thrown } = await begin(chunks, signal))

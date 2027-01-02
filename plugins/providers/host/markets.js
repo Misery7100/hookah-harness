@@ -78,6 +78,13 @@ async function unusedPrices(fetch) {
   }))
 }
 
+/**
+ * The headers that keep a call from costing more than the average shown for its seller. unused.market then takes only offers up to
+ * it, or answers that it has none. Not with a cheapest offer as the price: it is gone within the hour, and nothing would fit.
+ */
+export const capOf = ({ source, miss, output } = {}) => source?.kind === 'market' && source.name === 'unused.market' && source.of === 'paid'
+  ? [['x-max-input-price', miss], ['x-max-output-price', output]].map(([name, price]) => [name, String(Math.ceil(price * 1e6) / 1e6)]) : []
+
 /** Yuan for a dollar at the European Central Bank's last rate. */
 async function yuanRate(fetch) {
   const yuan = (await json(fetch, 'The exchange rate', 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY', { signal: AbortSignal.timeout(10_000) }))?.rates?.CNY

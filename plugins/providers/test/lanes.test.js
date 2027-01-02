@@ -121,6 +121,24 @@ for (const { effort, ...seller } of [CHAT, { ...CHAT, provider: 'claude' }, { pr
   })
 }
 
+test('at unused.market a lane pays no more than the average shown, while somebody else could take the call (0177 row 54)', async () => {
+  const price = { miss: 0.84512349, hit: 0.04, output: 4.2, source: { kind: 'market', name: 'unused.market', of: 'paid' } }, efforts = ['high']
+  const sold = { key: 'a', provider: 'chat', model: 'm', efforts, price }, other = { key: 'b', provider: 'chat2', model: 'm', efforts }
+  const caps = async (given, { provider, model } = LANE, more) => {
+    sellers = given
+    const from = seen.length
+    await call({ provider, model, messages: [user('Hi')], ...more })
+    return seen.slice(from).map(({ headers }) => [headers['x-max-input-price'], headers['x-max-output-price']]).flat()
+  }
+  const none = [undefined, undefined]
+  assert.deepEqual(await caps([sold, other]), ['0.845124', '4.2'])
+  assert.deepEqual(await caps([sold]), none, 'nobody else sells it')
+  assert.deepEqual(await caps([sold, { ...other, efforts: ['low'] }], LANE, { reasoningEffort: 'high' }), none, 'nobody else has that level')
+  assert.deepEqual(await caps([{ ...sold, price: { ...price, source: { ...price.source, of: 'offer' } } }, other]), none, 'a cheapest offer is no limit')
+  assert.deepEqual(await caps([other, sold]), none, 'another seller is not told')
+  assert.deepEqual(await caps([sold, other], CHAT), none, 'a call without a lane goes as it is')
+})
+
 test('a seller inside a market is asked for by a header of that call alone', async () => {
   const [market, other] = ['marin', 'alpha'].map((seller) => ({ provider: 'chat', model: 'm', seller }))
   sellers = [market], asked = [], steps.length = 0

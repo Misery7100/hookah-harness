@@ -3267,3 +3267,15 @@ entries:
     the new rule that makes an opened thought plain text stands under html[data-hookah-ui] (0017 row 21)
   evidence: plugins/ui/client/styles/steps.css:341-344
   action: decided
+- n: 313
+  decision: unlisted
+  grade: UNLISTED
+  class: discovery
+  at: "2027-01-02T18:19:05Z"
+  attempt: 1
+  claim: |-
+    dsh shows every 401 and 403 as 'API key is invalid', also a gateway's refusal for too little money, and keeps the provider's words out because they may echo a key
+  evidence: plugins/ui/test/refused.test.mjs:9-15
+  action: decided
+  proposal: |-
+    ASSUMED: a refusal whose words name a balance or quota that is too low says so in place of 'API key is invalid', with the two sums when they stand in it and nothing else of the provider's words

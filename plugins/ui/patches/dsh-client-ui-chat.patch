@@ -4824,6 +4824,25 @@ index e0baf26..f4b7963 100644
    },
  }
  
+diff --git a/src/client/conversation-nodes/event-projection.ts b/src/client/conversation-nodes/event-projection.ts
+index 86f50de..29a4f3a 100644
+--- a/src/client/conversation-nodes/event-projection.ts
++++ b/src/client/conversation-nodes/event-projection.ts
+@@ -152,7 +152,13 @@ export function displayFailure(failure: unknown): DisplayFailure {
+   const code = typeof record.code === 'string' ? record.code : undefined
+   // Provider AUTH messages may echo a masked or partially preserved credential.
+   // Keep the raw diagnostic in the Session log, but never retain it in UI state.
+-  if (code === 'AUTH') return { code, message: '' }
++  if (code === 'AUTH') {
++    // hookah-harness: gateways refuse with the same 403 when too little money is left. Only the two sums are taken from their words.
++    const said = typeof record.message === 'string' ? record.message : ''
++    if (!/insufficient|not enough|unable to reserve|remaining balance/i.test(said)) return { code, message: '' }
++    const [, left, needed] = /balance:?\s*(\$?\d+(?:\.\d+)?)\D.*?required[^:]*:?\s*(\$?\d+(?:\.\d+)?)/is.exec(said) ?? []
++    return { message: `Not enough balance at this provider for this call${left === undefined ? '' : `: ${left} left, ${needed} needed`}.` }
++  }
+   return {
+     ...(code === undefined ? {} : { code }),
+     message: typeof record.message === 'string' ? record.message : JSON.stringify(failure),
 diff --git a/src/client/conversation-nodes/process-activity.ts b/src/client/conversation-nodes/process-activity.ts
 index bf2ef33..c393272 100644
 --- a/src/client/conversation-nodes/process-activity.ts

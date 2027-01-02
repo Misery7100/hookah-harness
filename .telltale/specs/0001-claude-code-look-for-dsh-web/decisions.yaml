@@ -1400,6 +1400,11 @@ decisions:
   text: |-
     The to-do card shows a to-do as in progress only while its session runs. In a stopped session the head says '{done}/{total} completed' and an unfinished to-do has the pending dot; the list itself is not changed.
   from: p0#311
+- id: 83
+  grade: ASSUMED
+  text: |-
+    a refusal whose words name a balance or quota that is too low says so in place of 'API key is invalid', with the two sums when they stand in it and nothing else of the provider's words
+  from: p0#313
 declined:
 - from: p2#7
   at: "2026-12-19T02:33:31Z"

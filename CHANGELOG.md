@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Providers:** on the page of a model each seller shows its prices of this hour, and until when they are half or full. The menu at its end measures its speed, changes its price, hides it, or removes the model from it.
 
+- **Providers:** a lane asks unused.market for no more than the average price shown, as prices there jump within the hour. It does so only while another seller could take the call; a session with that seller alone has no limit.
+
 - **Providers:** sessions now choose their seller by a lane: Fast takes the quickest one under your price limit, Cheap the cheapest that is not too slow. Settings, Models, Lanes says which work takes which. In the menu of a session's model you can take the other lane, or one seller only.
 
 - **Providers:** when a seller stops answering or its answer cannot be read, the session goes on with the next one of its lane, and a line in the chat says so. Before, the turn failed.
@@ -90,6 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Providers:** prices of MartLLM, Wokey, AI Exchange, unused.market and ICE are read every hour. Before, a price that changed within the day was shown a day late.
 
 - **Providers:** when a seller fails at once, small jobs such as naming a session go on with the next one of their lane. Before, they failed.
+
+- A call refused because too little money is left at a provider says so, with what is left and what it needs. Before, it said that the API key is invalid.
 
 - The thinking of GPT models no longer runs its headings together in one block. Each stands on a line of its own, and nothing in a thought is bold any more.
 

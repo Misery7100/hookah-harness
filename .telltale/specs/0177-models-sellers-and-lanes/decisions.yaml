@@ -309,3 +309,8 @@ decisions:
   text: |-
     A provider at an address of its own that is asked in an OpenAI style and has a Claude model is asked for one word in Claude's style with its first Claude model, and with its first other model where it has one. When both answer, its api becomes anthropic-messages, its address loses a closing /v1, and forceAdaptiveThinking is set when all its Claude models are 4.6 or later. Add does this by itself after the provider is written; the line of a provider offers it as the button Use Claude's format, which says why not.
   from: p0#4
+- id: 54
+  grade: ASSUMED
+  text: |-
+    a lane's call to unused.market carries the average price shown as its limit, for input and output, and only while another seller of the model that takes the chosen effort has not failed this call. No setting: a price of the owner's own, a cheapest offer as the price, one seller alone and calls without a lane send none
+  from: p0#7

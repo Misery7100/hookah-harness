@@ -79,3 +79,20 @@ entries:
     learn for each seller how much it writes: hardly changes the order of sellers
   - all new input counts as written
   lean: all new input counts as written
+- n: 7
+  decision: unlisted
+  grade: UNLISTED
+  class: discovery
+  at: "2027-01-02T18:19:05Z"
+  attempt: 1
+  claim: |-
+    unused.market takes a price limit with each request (x-max-input-price, x-max-output-price, by its docs; not checked with a key), and its offers for one model lie between 0.025 and 3.2 dollars at the same time
+  evidence: plugins/providers/host/markets.js:85-86
+  action: decided
+  proposal: |-
+    ASSUMED: a lane's call to unused.market carries the average price shown as its limit, for input and output, and only while another seller of the model that takes the chosen effort has not failed this call. No setting: a price of the owner's own, a cheapest offer as the price, one seller alone and calls without a lane send none
+  options:
+  - "a field per model: exact, and one more thing to keep up to date"
+  - |-
+    a limit on every call: a session with that seller alone would fail when offers are dear
+  lean: the average, in lanes
