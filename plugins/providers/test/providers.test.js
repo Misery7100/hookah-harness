@@ -483,7 +483,7 @@ test('unused.market: what was paid there in seven days, without a key; its balan
   const sent = [], offer = (id, more) => ({ id, bestInputPricePerM: 1, bestCachedInputPricePerM: 0.1, bestOutputPricePerM: 5, referencePrice: { inputPricePerM: 4, cachedInputPricePerM: 0.2, outputPricePerM: 20 }, ...more })
   const day = (date, model, tokens, paid, atList) => ({ date, model, requests: 1, tokens, paid, atList })
   const answers = {
-    '/api/v1/marketplace': [offer('opus'), offer('rare', { bestCachedInputPricePerM: null }), offer('out', { bestInputPricePerM: null }), ...FILL.map((id) => offer(id))],
+    '/api/v1/marketplace': [offer('opus'), offer('rare', { bestCachedInputPricePerM: null }), offer('out', { bestInputPricePerM: null }), offer('claude-sold'), offer('claude-out', { bestInputPricePerM: null }), ...FILL.map((id) => offer(id))],
     '/api/v1/stats': { generatedAt: '2027-01-02T05:00:00.000Z', modelDaily: [day('2026-12-26', 'opus', 9e6, 9, 9), day('2026-12-27', 'opus', 9e4, 1, 4), day('2027-01-02', 'opus', 9e4, 1, 16), day('2027-01-02', 'rare', 99, 1, 2)] },
   }
   const prices = async () => {
@@ -491,7 +491,7 @@ test('unused.market: what was paid there in seven days, without a key; its balan
       web: { 'unused.market/': async (url, init) => { const { pathname } = new URL(url); sent.push(init.headers?.authorization); return answers[pathname] ? Response.json(answers[pathname]) : new Response('', { status: 500 }) } },
       llm: { listConfigurableProviders: () => [{ provider: 'u', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'u'] }] },
       settings: { describe: () => [{ ns: 'llm-pi-ai', value: { providers: { u: { baseURL: 'https://unused.market', apiKeyEnv: 'UNU' } } } }] },
-      modelController: { catalog: async () => ({ groups: [{ id: 'u', name: 'U', models: ['opus', 'rare', 'out'].map((id) => ({ id, name: id })) }], failures: [] }) },
+      modelController: { catalog: async () => ({ groups: [{ id: 'u', name: 'U', models: ['opus', 'rare', 'out', 'claude-sold', 'claude-out'].map((id) => ({ id, name: id })) }], failures: [] }) },
     })
     b.secrets.UNU = 'k-unu'
     await b.call('state')
@@ -499,11 +499,13 @@ test('unused.market: what was paid there in seven days, without a key; its balan
     const mine = line(await b.call('state'), 'u')
     b.stop()
     assert.equal(mine.left.state, 'unknown')
-    return mine.models.map(({ price }) => price?.source?.kind === 'market' && [price.miss, price.hit, price.output, price.source.of])
+    return mine.models.map(({ price }) => price?.source?.kind === 'market' && [price.miss, price.hit, price.output, price.source.of, ...price.write === undefined ? [] : [price.write]])
   }
-  assert.deepEqual(await prices(), [[0.4, 0.02, 2, 'paid'], [1, 1, 5, 'offer'], false], 'a tenth of the list, the day before those seven left out')
+  // What Claude writes to its cache is plain input there.
+  const claude = [[1, 0.1, 5, 'offer', 1], false]
+  assert.deepEqual(await prices(), [[0.4, 0.02, 2, 'paid'], [1, 1, 5, 'offer'], false, ...claude], 'a tenth of the list, the day before those seven left out')
   delete answers['/api/v1/stats']
-  assert.deepEqual(await prices(), [[1, 0.1, 5, 'offer'], [1, 1, 5, 'offer'], false], 'without the statistics the offers count')
+  assert.deepEqual(await prices(), [[1, 0.1, 5, 'offer'], [1, 1, 5, 'offer'], false, ...claude], 'without the statistics the offers count')
   assert.deepEqual([...new Set(sent)], [undefined])
 })
 

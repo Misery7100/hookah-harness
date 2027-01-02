@@ -385,3 +385,8 @@ decisions:
   text: |-
     The price of a Claude model has a fourth number, write: 1.25 times its input price, or 2 times where the provider is asked to keep the cache for an hour. It is worked out, not read from the lists, for a price of the owner's own too. Other models have none, and what they write counts as input. A seller's line shows it as the fourth price.
   from: p0#24
+- id: 32
+  grade: ASSUMED
+  text: |-
+    a market may say its own write price, which wins over the 1.25 rule; unused.market's is its input price
+  from: p0#25

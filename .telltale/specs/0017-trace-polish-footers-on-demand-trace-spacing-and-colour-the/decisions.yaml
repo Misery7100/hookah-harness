@@ -330,3 +330,14 @@ decisions:
     - plugins/ui/client/styles.css
     why: |-
       0051 P6 cut client/styles.css into files; the row now names their folder.
+- id: 21
+  grade: ASSUMED
+  text: |-
+    Where one bold heading of a thought ends and the next begins with nothing between them, as GPT sends them, each gets a paragraph of its own. Bold, slanted text and headings in an opened thought look like its plain text, for every model; lists and code stay.
+  from: p0#17
+  history:
+  - at: "2027-01-02T18:09:30Z"
+    field: text
+    was: |-
+      where one bold heading of a thought ends and the next begins with nothing between them, each gets a paragraph of its own; the rest of a thought's Markdown stays as the model sent it
+    why: "owner 2027-01-02: bold looks awkward inside the think block"

@@ -5667,3 +5667,17 @@ index bf50dc7..ffe53cb 100644
    'duration.secondUnit': 's',
    'duration.minuteUnit': 'm ',
    'duration.hourUnit': 'h ',
+diff --git a/src/client/reasoning-text.ts b/src/client/reasoning-text.ts
+index c690e87..f554747 100644
+--- a/src/client/reasoning-text.ts
++++ b/src/client/reasoning-text.ts
+@@ -6,7 +6,8 @@
+  * @returns display text, or empty text when no displayable content is available.
+  */
+ export function reasoningText(text: string): string {
+-  if (text[0] !== '<') return text
++  // hookah-harness (spec 0017): GPT's thinking comes as bold headings with nothing between them; each gets its own paragraph.
++  if (text[0] !== '<') return text.replace(/(?<=[^\s*])\*{4}(?=[^\s*])/g, '**\n\n**')
+   /* v8 ignore start -- Custom rendering behavior is outside unit coverage. */
+   const opening = '<signature>'
+   if (opening.startsWith(text)) return ''

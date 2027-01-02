@@ -111,9 +111,9 @@ function withHours(price, { deepseek = {}, qwen = [], holidays = [] }, provider,
 /**
  * A price with what Claude's tokens cost that are written to the cache: more than plain input, and more again when the cache is kept
  * an hour. Of other models nobody's answers say how many were written.
- * ponytail: Anthropic's rule in place of each list's own number; all who name one for Claude keep to it. Read theirs if one does not.
+ * ponytail: Anthropic's rule in place of each list's own number; unused.market, which keeps to another, says its own `write`.
  */
-export const withWrite = (price, model, hour = false) => price && isClaude(model) ? { ...price, write: digits(price.miss * (hour ? 2 : 1.25)) } : price
+export const withWrite = (price, model, hour = false) => price && isClaude(model) ? { ...price, write: price.write ?? digits(price.miss * (hour ? 2 : 1.25)) } : price
 
 /**
  * The price in force: { miss, hit, output, write?, hours, peakFactor, except, source, hoursFrom }, or undefined when none is

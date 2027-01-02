@@ -235,3 +235,15 @@ entries:
   - "read each list's own number: four more readers for the same 1.25"
   - one rule
   lean: one rule
+- n: 25
+  decision: unlisted
+  grade: UNLISTED
+  class: discovery
+  at: "2027-01-02T18:07:10Z"
+  attempt: 1
+  claim: |-
+    unused.market charges Claude's cache writes at the plain input price (its docs: 'Cache writes use the regular input rate unless the offer enables free cache'), not at 1.25 times it
+  evidence: plugins/providers/host/markets.js:62-82
+  action: decided
+  proposal: |-
+    ASSUMED: a market may say its own write price, which wins over the 1.25 rule; unused.market's is its input price

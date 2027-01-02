@@ -3,6 +3,7 @@
  * price, and the market itself says what its calls cost lately. Known by the provider's address, whatever its name.
  */
 
+import { isClaude } from './efforts.js'
 import { page } from './hours.js'
 
 const amount = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0
@@ -60,7 +61,7 @@ async function wokeyPrices(fetch) {
 /**
  * What buyers paid on average in seven days: unused.market says per model and day what was paid and what it would have cost at
  * the maker's prices, so each of those counts for that share. Its cheapest offer, which may be gone within the hour, is taken
- * only for a model with fewer than 100K tokens sold.
+ * only for a model with fewer than 100K tokens sold. What Claude writes to its cache costs there what other input costs.
  */
 async function unusedPrices(fetch) {
   const at = 'https://unused.market/api/v1/'
@@ -68,11 +69,12 @@ async function unusedPrices(fetch) {
   const now = Date.parse(stats?.generatedAt), since = Number.isNaN(now) ? '' : new Date(now - 6 * 86_400_000).toISOString().slice(0, 10)
   const days = (since && Array.isArray(stats.modelDaily) ? stats.modelDaily : []).filter((day) => day?.date >= since && [day.tokens, day.paid, day.atList].every(amount))
   const sold = Map.groupBy(days, ({ model }) => model), sum = (rows, what) => rows.reduce((all, row) => all + row[what], 0)
+  const row = (id, price) => [id, { ...price, ...isClaude(id) && amount(price.miss) && { write: digits(price.miss) } }]
   return listOf('unused.market', rowsOf('unused.market', offers).map(({ id, referencePrice: list, bestInputPricePerM: miss, bestCachedInputPricePerM: hit, bestOutputPricePerM: output }) => {
     const mine = sold.get(id) ?? [], full = sum(mine, 'atList')
-    if (sum(mine, 'tokens') < 100_000 || !(full > 0) || ![list?.inputPricePerM, list?.outputPricePerM].every(amount)) return [id, { miss, hit: hit ?? miss, output, of: 'offer' }]
+    if (sum(mine, 'tokens') < 100_000 || !(full > 0) || ![list?.inputPricePerM, list?.outputPricePerM].every(amount)) return row(id, { miss, hit: hit ?? miss, output, of: 'offer' })
     const share = sum(mine, 'paid') / full
-    return [id, { miss: list.inputPricePerM * share, hit: (list.cachedInputPricePerM ?? list.inputPricePerM) * share, output: list.outputPricePerM * share, of: 'paid' }]
+    return row(id, { miss: list.inputPricePerM * share, hit: (list.cachedInputPricePerM ?? list.inputPricePerM) * share, output: list.outputPricePerM * share, of: 'paid' })
   }))
 }
 

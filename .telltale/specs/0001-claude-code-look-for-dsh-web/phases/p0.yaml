@@ -3257,3 +3257,13 @@ entries:
   - |-
     turn on dsh's reminder to update the list: costs tokens in every long session, and is not proven to help
   lean: show the state by whether the session runs
+- n: 312
+  decision: 3
+  grade: LOCKED
+  kind: resolved
+  at: "2027-01-02T18:10:02Z"
+  attempt: 1
+  claim: |-
+    the new rule that makes an opened thought plain text stands under html[data-hookah-ui] (0017 row 21)
+  evidence: plugins/ui/client/styles/steps.css:341-344
+  action: decided

@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Providers:** when a seller stops answering or its answer cannot be read, the session goes on with the next one of its lane, and a line in the chat says so. Before, the turn failed.
 
-- **Providers:** costs count what Claude writes to its cache: 1.25 times the input price, or twice when the cache is kept for an hour. The page of a Claude model shows that price as the fourth number. In Projects it counts from the next call on.
+- **Providers:** costs count what Claude writes to its cache: 1.25 times the input price, or twice when the cache is kept for an hour; at unused.market it is plain input. The page of a Claude model shows that price as the fourth number. In Projects it counts from the next call on.
 
 - **Providers:** Measure speed asks a seller for three made-up steps and shows how fast it was. The menu says beforehand what that costs.
 
@@ -90,6 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Providers:** prices of MartLLM, Wokey, AI Exchange, unused.market and ICE are read every hour. Before, a price that changed within the day was shown a day late.
 
 - **Providers:** when a seller fails at once, small jobs such as naming a session go on with the next one of their lane. Before, they failed.
+
+- The thinking of GPT models no longer runs its headings together in one block. Each stands on a line of its own, and nothing in a thought is bold any more.
 
 - The speed in the session card counts thinking a provider does not show. Before, such a model looked up to thirty times as fast as it was, for example 4784 tok/s in place of 128.
 

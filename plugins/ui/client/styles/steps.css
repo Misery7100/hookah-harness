@@ -338,6 +338,10 @@ html[data-hookah-ui] [data-step-process]:not([data-group-expanded-mode]) [data-s
   font-size: 13px;
   line-height: 20px;
 }
+/* Owner 2027-01-02: a thought is plain text. What a model marks bold, slanted or as a heading reads like the rest. */
+html[data-hookah-ui] [class*="_thinkBody"] :is(strong, b, em, i, h1, h2, h3, h4, h5, h6) {
+  font: inherit;
+}
 /* Spec 0017 row 16: an opened thought whose line was cut starts on that line.
    The cut words keep their room, so the chevron stays; the text covers them
    and stops short of the chevron. */

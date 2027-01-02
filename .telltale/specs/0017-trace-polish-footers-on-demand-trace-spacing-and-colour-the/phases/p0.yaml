@@ -210,3 +210,15 @@ entries:
   options:
   - "leave the row as it is: the owner objected to it"
   lean: change it as proposed
+- n: 17
+  decision: unlisted
+  grade: UNLISTED
+  class: discovery
+  at: "2027-01-02T18:07:10Z"
+  attempt: 1
+  claim: |-
+    GPT's thinking summaries arrive as bold headings with nothing between them (177 joints in 8 blocks, none in 2400 blocks of other models), so they ran together as one block
+  evidence: plugins/ui/test/reasoning-text.test.mjs:9-12
+  action: decided
+  proposal: |-
+    ASSUMED: where one bold heading of a thought ends and the next begins with nothing between them, each gets a paragraph of its own; the rest of a thought's Markdown stays as the model sent it
