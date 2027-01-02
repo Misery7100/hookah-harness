@@ -51,9 +51,16 @@ decisions:
 - id: 6
   grade: ASSUMED
   text: |-
-    The page follows board 1A: Keys with a line for each key once there is a second one, the dialogs of boards 2 and 3, and each key as a seller on the page of a model.
+    The page follows board 1A: Keys with a line for each key once there is a second one, or once the only key has a route or a name of its own; the dialogs of boards 2 and 3, where the one word is asked while saving and the dialog stays open with what the provider said; and each key as a seller on the page of a model.
   paths:
   - "plugins/providers/client/**"
+  history:
+  - at: "2027-01-02T20:11:22Z"
+    field: text
+    was: |-
+      The page follows board 1A: Keys with a line for each key once there is a second one, the dialogs of boards 2 and 3, and each key as a seller on the page of a model.
+    why: |-
+      p2#3, p2#4: a route or name of the only key could not be seen otherwise; a check before saving would cost a second word
 - id: 7
   grade: ASSUMED
   text: |-
@@ -70,5 +77,17 @@ decisions:
 - id: 8
   grade: ASSUMED
   text: |-
-    A key is kept only once the provider took it for one word of its first model; a busy or silent provider says nothing against it. Removing a key takes its secret out of dsh's key store, and its switch, its place on the page and its typed price with it; its calls stay counted.
+    A further key is kept only once the provider took it for one word of its first model; a busy or silent provider says nothing against it. The first key is replaced in the provider's own dialog, which stores it unasked; Check it asks with it. Removing a further key takes its secret out of dsh's key store, and its switch, its place on the page and its typed price with it; its calls stay counted.
   from: p1#3
+  history:
+  - at: "2027-01-02T20:11:22Z"
+    field: text
+    was: |-
+      A key is kept only once the provider took it for one word of its first model; a busy or silent provider says nothing against it. Removing a key takes its secret out of dsh's key store, and its switch, its place on the page and its typed price with it; its calls stay counted.
+    why: |-
+      p2#5: the first key belongs to dsh's settings and its dialog was there before
+- id: 9
+  grade: ASSUMED
+  text: |-
+    with one key and published routes, Say its route stands beside Add a key; a route may stay Not known, and the price is then the provider's
+  from: p2#2

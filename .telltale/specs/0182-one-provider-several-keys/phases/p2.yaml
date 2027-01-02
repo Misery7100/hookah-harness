@@ -1,0 +1,75 @@
+# telltale: the log of phase 2 of spec 0182: each departure, choice and close-out, in order.
+# Written only by the telltale command (telltale log plan|add|note, from the Claude Code plugin
+# github.com/morzecrew/telltale); never edit this file by hand.
+spec: 182
+phase: 2
+entries:
+- n: 1
+  at: "2027-01-02T19:55:08Z"
+  plan: |-
+    New client/Keys.jsx: the section, the dialog of a key and its menu (row 6). Providers.jsx shows it in place of the row Key. Models.jsx and count.js: a key as a seller, its price dialog, its words (row 6). host/index.js: ping takes a key, for Check it. keys.js: the name of the provider with a key's seller. CHANGELOG, README. Tests in page.test.js. Not settled by the spec: where the first key's secret is replaced; whether the dialog says 'It answers for both' before saving.
+- n: 2
+  decision: unlisted
+  grade: UNLISTED
+  class: spec-gap
+  at: "2027-01-02T20:01:07Z"
+  attempt: 1
+  claim: |-
+    A provider with one key shows the old Key row, so the route of its only key had no place
+  evidence: plugins/providers/client/Keys.jsx:97
+  action: decided
+  proposal: |-
+    ASSUMED: with one key and published routes, Say its route stands beside Add a key; a route may stay Not known, and the price is then the provider's
+  options:
+  - |-
+    ask for it only with the second key: the first stays dearer on the page than it is
+  lean: Say its route
+- n: 3
+  decision: 6
+  grade: ASSUMED
+  class: spec-gap
+  kind: departed
+  at: "2027-01-02T20:01:12Z"
+  attempt: 1
+  claim: |-
+    Board 2 shows 'It answers for both' inside the dialog before saving; the host asks one model for one word while it saves
+  evidence: plugins/providers/client/Keys.jsx:21
+  action: departed
+  options:
+  - "a separate check before Save: one more press and one more paid word"
+  - "ask every chosen model: a word each"
+  lean: |-
+    one word while saving, and the dialog stays open with what the provider said
+- n: 4
+  decision: 6
+  grade: ASSUMED
+  class: spec-gap
+  kind: departed
+  at: "2027-01-02T20:11:05Z"
+  attempt: 1
+  claim: |-
+    One key gets a line too once it has a route or a name of its own; otherwise neither could be seen or changed
+  evidence: plugins/providers/client/Keys.jsx:94
+  action: departed
+  options:
+  - |-
+    only from the second key on: a route said for the only key is then invisible
+  lean: a line as soon as something is said of it
+- n: 5
+  decision: 8
+  grade: ASSUMED
+  class: spec-gap
+  kind: departed
+  at: "2027-01-02T20:11:05Z"
+  attempt: 1
+  claim: |-
+    The first key is replaced in the dialog there was before, which stores it in dsh's settings unasked; further keys are asked for a word first
+  evidence: plugins/providers/client/Providers.jsx:51
+  action: departed
+  options:
+  - |-
+    ask with the first key too: it also changes how a provider with one key works today
+  lean: "leave the first key's dialog as it is; Check it is in the menu"
+- n: 6
+  at: "2027-01-02T20:11:05Z"
+  review: "20 findings: 18 fixed, 2 logged (p2#4-5)"

@@ -68,7 +68,7 @@ export const dollars = n => n === 0 ? '0' : n >= .1 ? n.toLocaleString('en', { m
 const SOLD = { paid: 'average paid in 7 days', offer: 'cheapest offer', lowest: 'usual lowest price in 24 hours', list: 'its price list', yuan: 'its price list in yuan at the current exchange rate' }
 
 export const from = price => price === undefined ? 'no price known' : {
-  own: 'your price', market: `${price.source.name}, ${SOLD[price.source.of]}`, provider: `${price.source.name} list`, seller: `${price.source.name} list`, maker: `${price.source.name} list`, median: price.source.count === 1 ? 'price of one seller' : `middle of ${price.source.count} sellers`,
+  own: 'your price', usual: 'your price for this provider', route: `list price with the ${price.source.name} route`, market: `${price.source.name}, ${SOLD[price.source.of]}`, provider: `${price.source.name} list`, seller: `${price.source.name} list`, maker: `${price.source.name} list`, median: price.source.count === 1 ? 'price of one seller' : `middle of ${price.source.count} sellers`,
 }[price.source.kind] + (price.source.less ? ` less ${price.source.less}%` : '') + (price.source.cached ? ', cached price of others' : '')
 
 /** When a price is another one: '×2 Mon–Fri 01:00–04:00, 06:00–10:00 UTC (LiteLLM)', '60% off 14:00–00:00 UTC (Qwen Cloud)'. */

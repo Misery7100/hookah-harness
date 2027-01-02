@@ -43,6 +43,7 @@
 .hui-pv-format > .hui-pv-dots { margin-inline-end: -8px }
 .hui-pv-format [data-bad] { color: var(--hui-amber, var(--dsw-alias-state-warn-primary)) }
 .hui-pv-plus.hui-pv-plus { margin: 6px 0 6px -12px }
+.hui-pv-adds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px }
 .hui-pv-asked { margin: 14px 0 0; padding: 0; border: 0 }
 .hui-pv-asked > legend { padding: 0 0 6px; font-size: 13px; line-height: 18px; color: var(--dsw-alias-label-secondary) }
 /* Models and its dialogs (spec 0177). dsh's list of sections shows its own page behind ours too: one row is enough. */

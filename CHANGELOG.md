@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Providers:** some of a provider's models can be asked at another address with the same key: Add an address, under Formats. GPT models are asked in OpenAI's Responses there where it is served, which shows a summary of their thinking.
 
+- **Providers:** one provider can have several keys, each for the models you choose. On the page of a model every key is a seller with its own price, speed and switch, and lanes go on with another one when a key fails. Where a provider publishes its routes you pick the key's route, and its price follows.
+
 - **Providers:** Add a model finds any model your providers have, by its name, and adds it at all of them that are not dearer than its maker. Each provider is asked for its list at most once a day.
 
 - **Providers:** a model that a provider sells but does not list can be added by its name. Hookah asks the providers you choose for one word with it, and adds it where the answer is yes.

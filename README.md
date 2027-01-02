@@ -31,8 +31,9 @@ web client, on desktop and phone. Unofficial; not made by or affiliated with Dee
   in a Qwen token plan, also in the model menu, and what each model costs, there and at
   unused.market, peak hours and night discounts included. Settings, Models shows every model
   once with all who sell it, their cost and speed, adds providers, asks each model in the
-  format that suits it (Claude's, OpenAI's or Gemini's), and lets sessions choose a fast or
-  a cheap seller by themselves. Off until you switch it on.
+  format that suits it (Claude's, OpenAI's or Gemini's), keeps several keys of one provider
+  apart, and lets sessions choose a fast or a cheap seller by themselves. Off until you
+  switch it on.
 
 ## Install
 

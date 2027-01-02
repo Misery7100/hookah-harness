@@ -1,9 +1,12 @@
 // What the dialogs of this page share.
-import { Button, Failed } from '../../../kit/kit.jsx'
+import { Button, Failed, Field } from '../../../kit/kit.jsx'
 import { useRun } from './run.js'
 
 /** A button that keeps the keyboard while something runs: a press then does nothing. */
 export const Act = ({ busy, onClick, ...rest }) => <Button aria-disabled={busy || undefined} onClick={busy ? undefined : onClick} {...rest} />
+
+/** A field with its name above it, for a dialog with more than one. */
+export const Labelled = ({ label, hint, ...rest }) => <div className="hui-pv-field"><span aria-hidden="true">{label}</span><Field label={label} {...rest} />{hint && <p className="hui-kit-hint">{hint}</p>}</div>
 
 /** One thing sent at a time: [{ busy, error, done }, send], where send answers true once it is done. */
 export function useSend(source) {

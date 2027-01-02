@@ -353,6 +353,114 @@ test('the formats of a provider: a line each, its menu, an address by hand, and 
   page.stop()
 })
 
+test('the keys of a provider: a line each, its route and models, added, changed, checked and removed (0182, board 1A)', async () => {
+  const OPUS = 'claude-opus-5-6', dsh = dshStub({ providers: { gw: { baseURL: 'https://gw.example/v1', api: 'openai-completions', apiKeyEnv: 'GW', models: [{ id: 'gpt-6' }, { id: OPUS }] } } })
+  dsh.keys.set('GW', 'sk-one'); await dsh.controller.load()
+  const price = (n) => ({ miss: n, hit: n / 10, output: 5 * n }), routes = [{ id: 'saver', factor: .08, says: 'May wait', models: ['gpt-6'], prices: { 'gpt-6': price(.2) } }, { id: 'premium', factor: .5, models: [OPUS], prices: { [OPUS]: price(2) } }]
+  const one = { id: '', name: 'First key', models: ['gpt-6', OPUS] }, line = { id: 'gw', name: 'Marin', usual: 'Marin', left: { state: 'unknown' }, models: [{ id: 'gpt-6', name: 'GPT-6', price: price(3) }, { id: OPUS, name: 'Opus', price: price(4) }], keys: { list: [one], routes, unsold: [], prices: {} } }
+  const page = open(dsh, { facts: { models: [], mixes: kinds(MIX) }, lines: [line], questions: { ping: ({ key }) => key === 'aa' ? {} : { why: 'The key was refused' } } })
+  nodes(page.tree).find((n) => n.props.role === 'tab' && textOf(n) === 'Providers').props.onClick(); page.render()
+  await page.press('Marin')
+  assert.match(page.text(), /Key ?Kept by dsh.*Replace….*Add a key.*Say its route/)
+  const boxes = () => nodes(page.tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox'), state = () => boxes().map(({ props }) => [Boolean(props.disabled), props.checked])
+  const route = (name) => { nodes(page.tree).find((n) => n.type === 'button' && n.props['aria-label']?.startsWith('Its route')).props.onClick(); page.render(); nodes(page.tree).filter((n) => /^menuitem/.test(n.props.role) && textOf(n).includes(name)).at(-1).props.onClick(); page.render() }
+
+  // A new one: by its route, which says for which models it is, what they cost and how the key is called.
+  await page.press('Add a key')
+  assert.deepEqual(state(), [[false, false], [false, false]])
+  route('Premium')
+  assert.deepEqual(state(), [[true, false], [false, true]])
+  assert.match(page.text(), /Not on this route.*\$2\.00 · \$0\.20 · \$10\.00/)
+  await page.press('Save')
+  assert.equal(page.sent.length, 0, 'not without the key')
+  page.type('Key', 'sk-two'); await page.press('Save')
+  assert.deepEqual(page.sent, [['key', { provider: 'gw', id: undefined, name: 'Premium', models: [OPUS], route: 'premium', secret: 'sk-two' }]])
+
+  // Two of them: a line each, and the first has no Remove.
+  page.sent.length = 0
+  const two = { id: 'aa', name: 'premium', route: 'premium', models: [OPUS] }
+  line.keys = { ...line.keys, list: [{ ...one, name: 'GPT', route: 'saver', models: ['gpt-6'] }, two] }; page.render()
+  assert.match(page.text(), /2 models · 2 keys.*Keys.*GPT ?GPT-6 ?Saver route, 8% of the list price.*premium ?Opus ?Premium route, half of the list price/)
+  assert.deepEqual(['GPT', 'premium'].map((name) => page.items(`More about the key ${name}`).map((n) => textOf(n).split(/(?<=…|it)/)[0])), [['Change route and models…', 'Replace the key…', 'Check it'], ['Change route and models…', 'Replace the key…', 'Check it', 'Remove…']])
+  page.pick('More about the key premium', 'Check it'); await settle(); await settle(); page.render()
+  assert.ok(page.text().includes('It answers'))
+  page.pick('More about the key GPT', 'Check it'); await settle(); await settle(); page.render()
+  assert.ok(page.text().includes('The key was refused'))
+  page.pick('More about the key premium', 'Replace the key'); page.type('New key', 'sk-three'); await page.press('Save')
+  page.pick('More about the key GPT', 'Change route'); page.type('Name', 'Astra'); await page.press('Save')
+  page.pick('More about the key premium', 'Remove'); await page.press('Cancel')
+  page.pick('More about the key premium', 'Remove')
+  assert.match(page.text(), /Remove the key premium\?.*dsh forgets this key/)
+  // The provider has a button of that name too, further down.
+  page.all('Remove').find((n) => textOf(n).trim() === 'Remove').props.onClick(); await settle(); await settle(); page.render()
+  assert.deepEqual(page.sent, [['key', { provider: 'gw', id: 'aa', secret: 'sk-three' }], ['key', { provider: 'gw', id: '', name: 'Astra', models: ['gpt-6'], route: 'saver' }], ['unkey', { provider: 'gw', id: 'aa' }]])
+
+  // The first is for GPT alone, and is asked for what no key is for; a route leaves out what is not on it.
+  line.keys = { ...line.keys, list: [{ ...one, route: 'saver', models: ['gpt-6'], also: [OPUS] }] }; page.render()
+  assert.match(page.text(), /First key ?GPT-6 ?Also asked for Opus, which no key is for/)
+  page.sent.length = 0
+  page.pick('More about the key First key', 'Change route'); await page.press('Save')
+  line.keys = { ...line.keys, list: [{ ...one, route: 'saver' }] }; page.render()
+  page.pick('More about the key First key', 'Change route'); await page.press('Save')
+  const asSaver = ['key', { provider: 'gw', id: '', name: 'First key', models: ['gpt-6'], route: 'saver' }]
+  assert.deepEqual(page.sent, [asSaver, asSaver])
+  // What the provider publishes no price for stays with the key whatever its route is.
+  line.keys = { ...line.keys, unsold: ['gpt-6'], list: [one, { ...two, models: ['gpt-6', OPUS] }], routes: [{ ...routes[1], factor: 1.25 }, { ...routes[1], id: 'other' }] }; page.render()
+  assert.ok(page.text().includes('Premium route, 1.25 times the list price'))
+  page.pick('More about the key premium', 'Change route'); route('Other'); assert.deepEqual(state(), [[false, true], [false, true]]); await page.press('Cancel')
+  // What a check said is over with the next dialog.
+  page.pick('More about the key premium', 'Check it'); await settle(); await settle(); page.render()
+  assert.ok(page.text().includes('It answers'))
+  page.pick('More about the key premium', 'Replace the key'); await page.press('Cancel')
+  assert.ok(!page.text().includes('It answers'))
+  // One key keeps its line while it has a name of its own, and the others show where dsh does not have the first.
+  line.keys = { ...line.keys, unsold: [], routes, list: [{ ...one, name: 'Mine' }] }; page.render()
+  assert.match(page.text(), /Keys.*Mine ?GPT-6, Opus/)
+  dsh.keys.clear(); await dsh.controller.load(); line.keys = { ...line.keys, list: [one, two] }; page.render()
+  assert.match(page.text(), /First key ?GPT-6, Opus ?dsh does not have this key here.*premium ?Opus/)
+  dsh.keys.set('GW', 'sk-one'); await dsh.controller.load()
+
+  // A route that is gone, a key this dsh does not have, and a provider without routes: there a name is asked for.
+  line.keys = { ...line.keys, list: [one, { ...two, route: 'old', missing: true }] }; page.render()
+  assert.match(page.text(), /Old route, which is not published any more.*dsh does not have this key here/)
+  line.keys = { ...line.keys, list: [one], routes: [] }; page.render()
+  assert.ok(!page.text().includes('Say its route'))
+  page.sent.length = 0
+  await page.press('Add a key')
+  assert.match(page.text(), /Marin publishes no routes/)
+  page.type('Key', 'sk-four'); boxes()[0].props.onChange(); page.render(); await page.press('Save')
+  assert.equal(page.sent.length, 0, 'not without a name')
+  page.type('Name', 'Work'); await page.press('Save')
+  assert.deepEqual(page.sent, [['key', { provider: 'gw', id: undefined, name: 'Work', models: ['gpt-6'], secret: 'sk-four' }]])
+  page.stop()
+})
+
+test('a key on the page of a model: a seller of its own, with its own price to change (0182, board 4)', async () => {
+  const price = (miss, source) => ({ miss, hit: 1, output: 5, hours: '', peakFactor: 1, source }), own = price(3, { kind: 'own' }), usual = price(3, { kind: 'usual' })
+  const at = (key, more) => ({ ...slow, key, provider: 'gw', model: 'gpt-6', from: 'Marin', market: undefined, used: true, ...more })
+  const sellers = [at('a', { name: 'Marin · First key', price: own }), at('b', { name: 'Marin · Premium', seller: 'key:aa', price: price(2, { kind: 'route', name: 'premium' }) }), at('c', { name: 'Marin · Two', seller: 'key:bb', price: usual }), at('d', { name: 'Marin · Bare', seller: 'key:cc', price: undefined, kinds: kinds({}) })]
+  const line = { id: 'gw', name: 'Marin', usual: 'Marin', left: { state: 'unknown' }, models: [{ id: 'gpt-6', name: 'GPT-6', price: own, list: undefined }], keys: { list: [], routes: [], unsold: [], prices: { 'gpt-6@key:aa': { price: sellers[1].price, list: sellers[1].price }, 'gpt-6@key:bb': { price: usual, list: usual }, 'gpt-6@key:cc': {} } } }
+  const page = open(dshStub({ providers: { gw: { models: [{ id: 'gpt-6' }] } } }), { facts: { models: [{ id: 'openai/gpt-6', name: 'GPT-6', sellers, lanes: kinds({}) }], mixes: kinds(MIX) }, lines: [line] })
+  assert.ok(page.all('All providers').length > 0)
+  page.all('All providers')[0].props.onClick(); page.render()
+  assert.deepEqual(nodes(page.tree).filter((n) => /^menuitem/.test(n.props.role)).map((n) => textOf(n).trim()), ['All providers', 'Marin'])
+  page.all('All providers')[0].props.onClick(); page.render()
+  await page.press('GPT-6')
+  assert.match(page.text(), /Each key is a seller of its own.*Marin · Premium/)
+  assert.match(sellerFacts({ sellers }, sellers[1]), /The list price with the premium route of this key/)
+  assert.match(sellerFacts({ sellers }, { ...sellers[1], missing: true, forbidden: true }), /dsh does not have this key here/)
+  const radios = () => nodes(page.tree).filter((n) => n.type === 'input' && n.props.type === 'radio').map(({ props }) => props.checked), change = (name) => page.pick(`More about ${name}`, 'Change price')
+  change('Marin · Two')
+  assert.match(page.text(), /Price of GPT-6 at Marin · Two.*The price of its provider ?your price for this provider: \$3\.00/)
+  assert.deepEqual(radios(), [true, false])
+  await page.press('Save')
+  assert.deepEqual(page.sent.at(-1), ['price', { provider: 'gw', model: 'gpt-6@key:bb', hours: '', peakFactor: 1 }])
+  change('Marin · Bare')
+  assert.match(page.text(), /No price ?No list has this model/)
+  await page.press('Cancel')
+  page.stop()
+})
+
 test('another address: asked for its models, the ones in use are on, and only what no list knows is asked (0177 row 12)', async () => {
   const dsh = dshStub({ providers: {} }, { discover: () => ({ kind: 'found', models: [{ id: 'flash' }, { id: 'odd' }] }) })
   const found = ({ models }) => ({ models: models.map(({ id }) => id === 'flash' ? { id, of: 'deepseek/flash', name: 'Flash', efforts: ['off'], others: 2, from: { threads: 2 }, cost: { threads: 0.5 }, entry: { id, name: 'Flash' } } : { id, of: 'example-ai/odd', name: 'odd', unclear: true, entry: { id, name: 'odd' } }) })

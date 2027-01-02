@@ -1124,12 +1124,34 @@ test('keys: added once the provider takes it, changed, and taken away with all t
   assert.equal(b.secrets[ref], 'sk-secret')
   const sellers = async () => (await b.call('models'))[1].models.find((one) => one.sellers.some(({ model }) => model === OPUS)).sellers.map(({ seller, name, price }) => [seller, name, price?.miss])
   assert.deepEqual(await sellers(), [[undefined, 'gw · First key', undefined], [`key:${id}`, 'gw · Cheap', 1]])
+  // Each key is checked with itself, and a model it is for.
+  sent.length = 0
+  assert.deepEqual((await b.call('ping', { provider: 'gw', key: id }))[1], {})
+  await b.call('ping', { provider: 'gw', key: '' })
+  assert.deepEqual(sent.map(([, key]) => key), ['sk-secret', 'sk-first'])
+  assert.equal((await b.call('ping', { provider: 'gw', key: 'nobody' }))[0], 400)
+  assert.deepEqual([keys(added).routes[0].prices[OPUS].miss, keys(added).prices[`${OPUS}@key:${id}`].price.miss], [1, 1])
   // A busy provider says nothing against a key; a new name and route leave it as it is.
   await b.call('key', { provider: 'gw', name: 'Later', models: [OPUS], secret: 'sk-busy' })
   await b.call('key', { provider: 'gw', id, name: 'Fine', models: [OPUS], route: 'fine' })
   assert.equal(b.secrets[ref], 'sk-secret')
   await b.call('key', { provider: 'gw', id: '', name: 'GPT', models: ['gpt-6'] })
   assert.deepEqual((await sellers()).map(([, ...rest]) => rest), [['gw · Fine', 2], ['gw · Later', undefined]])
+  // What the owner typed for the provider holds for a key without a route, and is not taken for one typed for that key.
+  await b.call('price', { provider: 'gw', model: OPUS, miss: 9, hit: 1, output: 20 })
+  const later = keys(await b.call('state')).list.find(({ name }) => name === 'Later').id, priced = async () => keys(await b.call('state')).prices[`${OPUS}@key:${later}`]
+  assert.deepEqual([(await priced()).price.source, (await priced()).price.miss], [{ kind: 'usual' }, 9])
+  await b.call('price', { provider: 'gw', model: `${OPUS}@key:${later}`, miss: 7, hit: 1, output: 20 })
+  assert.deepEqual([(await priced()).price.source, (await priced()).list.source, (await priced()).list.miss], [{ kind: 'own' }, { kind: 'usual' }, 9])
+  await b.call('price', { provider: 'gw', model: `${OPUS}@key:${later}` })
+  // A session can have a key alone without a price, and with the switch about prompts on.
+  await b.call('price', { provider: 'gw', model: OPUS }); await b.call('limits', { keeps: true })
+  assert.ok(Object.hasOwn((await b.call('lane?session=s'))[1].names, `gw/${OPUS}@key:${later}`))
+  await b.call('limits', { keeps: false })
+  // A new secret alone leaves the rest as it is, also once its route is not published any more.
+  await b.call('key', { provider: 'gw', id, secret: 'sk-other' })
+  assert.deepEqual([b.secrets[ref], keys(await b.call('state')).list.find((one) => one.id === id)], ['sk-other', { id, name: 'Fine', route: 'fine', models: [OPUS] }])
+  await b.call('key', { provider: 'gw', id, secret: 'sk-secret' })
   const all = JSON.stringify([await b.call('state'), await b.call('models'), b.warnings]) + readFileSync(join(b.root, 'store.json'), 'utf8')
   assert.ok(!/sk-(secret|first|busy)/.test(all))
   // Gone with its switch and its price, from dsh's key store too.

@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import { IconChevronRightOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Button, Dialog, Failed, Field, Row, Select } from '../../../kit/kit.jsx'
+import { Labelled } from './form.jsx'
 import { KINDS, count, money } from './count.js'
 import { addAddress, addKnown, addressOf, asksLevels, askAddress, askProvider, idFor, isNew, keyIsAll, setLevels } from './dsh.js'
 import { formatName } from './Formats.jsx'
@@ -16,7 +17,6 @@ const Choice = ({ name, about, onClick }) => <li><button type="button" className
   <span className="hui-pv-name">{name}{about && <span className="hui-kit-hint">{about}</span>}</span><IconChevronRightOutlineRegular aria-hidden="true" />
 </button></li>
 export const Search = ({ label, value, onChange }) => <Field label={label} placeholder={label} value={value} onChange={onChange} icon={<IconSearchOutlineRegular />} data-modal-autofocus="" />
-const Labelled = ({ label, hint, ...rest }) => <div className="hui-pv-field"><span aria-hidden="true">{label}</span><Field label={label} {...rest} />{hint && <p className="hui-kit-hint">{hint}</p>}</div>
 
 /** What a found model says under its name. */
 const beside = ({ others, from, inPlan, unclear }, kind, format) => [inPlan ? 'You have it in your plan' : others ? `You have it from ${count(others, 'other')}${from[kind] === undefined ? '' : `, from ${money(from[kind])}`}` : unclear ? 'New, and no list knows its name' : 'New', format && `asked in ${formatName(format)}'s format`].filter(Boolean).join(' · ')

@@ -59,7 +59,7 @@ export function together(infos) {
 
 /**
  * Register the lanes with dsh.
- * `models()` gives `[{ id, name, sellers: [{ key, name, provider, model, seller?, efforts? }] }]`, only sellers a lane may take; `pick({ lane, model, effort, sessionId,
+ * `models()` gives `[{ id, name, sellers: [{ key, name, provider, model, seller?, efforts? }] }]`, only sellers a lane may take; `every()` all models, in `single` the sellers a session can have alone; `pick({ lane, model, effort, sessionId,
  * purpose, last })` the seller of one call, at once, `last` being who gave the newest answer of this session. `ready` is
  * over when both can be asked. `next({ lane, model, effort, sessionId, failure })` is asked once dsh gave up on a seller: the line for
  * `note(session, line)`, or undefined when the turn is to fail. `record(step, options, seller, key)` hears of every call of this dsh that went well, through a lane or not, `key` being the provider's further key it went with.
@@ -99,7 +99,7 @@ async function begin(chunks, signal) {
 /** Without formats beside those of dsh's settings. */
 const ONE_FORMAT = { isRoute: () => false, home: (provider) => provider, at: () => undefined, keyOf: () => undefined }
 
-export function registerLanes(ctx, { models, pick, next: another = () => undefined, failed = () => false, note = () => {}, ready = Promise.resolve(), record = () => {}, formats = ONE_FORMAT }) {
+export function registerLanes(ctx, { models, every = models, pick, next: another = () => undefined, failed = () => false, note = () => {}, ready = Promise.resolve(), record = () => {}, formats = ONE_FORMAT }) {
   /** The seller whose call is being made, for the headers of that call alone. */
   const calling = new AsyncLocalStorage()
   let starting = true
@@ -114,7 +114,7 @@ export function registerLanes(ctx, { models, pick, next: another = () => undefin
     return next()
   })
 
-  const modelsIn = (lane) => lane !== ONE ? models() : models().flatMap(({ name, sellers }) => sellers.filter(({ seller }) => seller !== undefined).map((one) => ({ id: `${one.provider}/${one.model}@${one.seller}`, name: `${name} · ${one.name}`, sellers: [one] })))
+  const modelsIn = (lane) => lane !== ONE ? models() : every().flatMap(({ name, sellers, single = sellers.filter(({ seller }) => seller !== undefined) }) => single.map((one) => ({ id: `${one.provider}/${one.model}@${one.seller}`, name: `${name} · ${one.name}`, sellers: [one] })))
   const modelOf = (lane, id) => {
     const model = modelsIn(lane).find((one) => one.id === id)
     if (model === undefined || model.sellers.length === 0) throw new Error(`Nobody in use sells ${id}. Choose another model, or switch a seller on in Settings, Models`)

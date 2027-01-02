@@ -1,6 +1,6 @@
 # Spec 0182 — One provider, several keys
 
-- **Status:** Accepted 2027-01-02 (the owner's pick on the canvas: "1A.")
+- **Status:** Complete 2027-01-02 (accepted the same day, the owner's pick on the canvas: "1A.")
 - **Scope:** a provider that is set up once can have further keys, each with a name, the models it is for and, where the provider publishes them, its route. Each key is a seller of its own for lanes, prices and speed. `plugins/providers` only; dsh's settings keep the provider and its first key as they are.
 - **Related:** 0180 (formats; its non-goal of a second key ends here), 0181, 0177 (lanes and sellers), 0178 (the page of a model). Canvas: "One provider, several keys", boards 1A, 2, 3, 4 and the menu.
 

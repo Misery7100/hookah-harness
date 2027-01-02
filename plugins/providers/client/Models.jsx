@@ -23,12 +23,12 @@ const Lane = ({ model, kind, lane, label }) => {
 /** `from` is the provider whose models are shown, or ''. */
 export function Models({ source, dsh, facts, kind, onKind, from, onFrom, onOpen }) {
   const [settling, setSettling] = useState(false), [all, setAll] = useState(false), [query, setQuery] = useState('')
-  const { models, more, reading } = facts, unclear = models.filter(one => one.unclear && !one.hidden), hidden = models.filter(one => one.hidden), sellers = [...new Map(models.flatMap(one => one.sellers.map(({ provider, market, name }) => [provider, market ?? name])))]
+  const { models, more, reading } = facts, unclear = models.filter(one => one.unclear && !one.hidden), hidden = models.filter(one => one.hidden), sellers = [...new Map(models.flatMap(one => one.sellers.map(({ provider, market, from: of, name }) => [provider, market ?? of ?? name])))]
   // A provider that went takes its filter along.
   const at = sellers.some(([id]) => id === from) ? from : '', shown = models.filter(one => (all || !one.hidden) && (at === '' || one.sellers.some(({ provider }) => provider === at)) && has(`${one.name}\n${one.id}\n${one.sellers.map(({ model }) => model).join('\n')}`, query))
   const [first] = unclear
   return <>
-    {first && <div className="hui-pv-note"><span><b>{unclear.length === 1 ? 'One name is unclear.' : `${unclear.length} names are unclear.`}</b> {first.sellers[0].name} sells “{first.sellers[0].model}”. Which model is it?</span>
+    {first && <div className="hui-pv-note"><span><b>{unclear.length === 1 ? 'One name is unclear.' : `${unclear.length} names are unclear.`}</b> {first.sellers[0].from ?? first.sellers[0].name} sells “{first.sellers[0].model}”. Which model is it?</span>
       <Button aria-haspopup="dialog" onClick={() => setSettling(true)}>Choose…</Button></div>}
     {models.length === 0 ? <p className="hui-kit-hint">{reading ? 'Reading…' : 'No provider has a model yet. Add one.'}</p> : <div>
       <div className="hui-pv-find"><Field label="Search your models" placeholder={`Search ${count(models.length, 'model')}`} value={query} onChange={setQuery} icon={<IconSearchOutlineRegular />} />
@@ -150,7 +150,7 @@ export function Model({ source, dsh, rows, state, facts, kind, onKind, can, mode
   const single = (one, i, list) => list.findIndex(({ provider, model: id }) => provider === one.provider && id === one.model) === i, said = model.sellers.filter(one => one.said).filter(single)
   const send = (path, body) => { if (busy === undefined) return run(path, () => source.send(path, body)) }
   /** Whose settings have this model, so that it can be taken out there. */
-  const places = can ? [...Map.groupBy(model.sellers, ({ provider }) => provider)].flatMap(([provider, its]) => { const row = rows.rows.find(({ entry }) => entry.provider === provider); return namesModels(row) ? [{ row, models: [...new Set(its.map(one => one.model))], name: its[0].market ?? its[0].name }] : [] }) : []
+  const places = can ? [...Map.groupBy(model.sellers, ({ provider }) => provider)].flatMap(([provider, its]) => { const row = rows.rows.find(({ entry }) => entry.provider === provider); return namesModels(row) ? [{ row, models: [...new Set(its.map(one => one.model))], name: its[0].market ?? its[0].from ?? its[0].name }] : [] }) : []
   /** Asks each of them TRIES times, one call after another, and says at which it is (0178 row 4). */
   const measure = async list => {
     const fresh = list.filter(({ key }) => times[key] === undefined || times[key].error), tell = (key, value) => setTimes(before => ({ ...before, [key]: value }))
@@ -161,8 +161,9 @@ export function Model({ source, dsh, rows, state, facts, kind, onKind, can, mode
     setTimes(before => Object.fromEntries(Object.entries(before).filter(([key]) => !over.includes(key))))
   }
   const itemsOf = seller => {
-    const priced = seller.seller === undefined && state.providers.find(({ id }) => id === seller.provider), its = priced && priced.models.find(({ id }) => id === seller.model), place = places.find(({ row }) => row.entry.provider === seller.provider)
-    const others = seller.market && model.sellers.filter(one => one.provider === seller.provider && one.model === seller.model).length - 1
+    const at = state.providers.find(({ id }) => id === seller.provider), named = `${seller.model}@${seller.seller}`, priced = (seller.seller === undefined || at?.keys?.prices[named] !== undefined) && at, known = priced && priced.models.find(({ id }) => id === seller.model)
+    const its = known && seller.seller !== undefined ? { ...known, at: seller.name, id: named, price: undefined, list: undefined, ...at.keys.prices[named] } : known, place = places.find(({ row }) => row.entry.provider === seller.provider)
+    const others = (seller.market ?? seller.from) && model.sellers.filter(one => one.provider === seller.provider && one.model === seller.model).length - 1
     return [
       !seller.forbidden && { id: 'measure', label: 'Measure speed', hint: `${TRIES} short calls, ${tryText(seller, mix.step)}`, run: () => measure([seller]) },
       its && { id: 'price', label: 'Change price and hours…', run: () => setDialog({ provider: priced, its }) },
@@ -187,7 +188,7 @@ export function Model({ source, dsh, rows, state, facts, kind, onKind, can, mode
     </div>
     <Cards model={model} models={facts.models} />
     <Levels model={model} dsh={dsh} rows={rows} can={can} source={source} />
-    <Group title="Who sells it" hint={`Lanes choose among the ones in use. Under a name: prices now, for 1M tokens of input, cached input and output${model.sellers.some(({ price }) => price?.write > 0) ? ', and of input written to the cache' : ''}.`}>
+    <Group title="Who sells it" hint={`Lanes choose among the ones in use. Under a name: prices now, for 1M tokens of input, cached input and output${model.sellers.some(({ price }) => price?.write > 0) ? ', and of input written to the cache' : ''}.${model.sellers.some(({ from }) => from) ? ' Each key is a seller of its own.' : ''}`}>
       <ForWork kind={kind} onKind={onKind} />
       {error && <Failed>{error}</Failed>}
       <table className="hui-pv-sellers">
@@ -198,7 +199,7 @@ export function Model({ source, dsh, rows, state, facts, kind, onKind, can, mode
         {can && rows.rows.some(namesModels) && <Button icon={<IconPlusOutlineRegular />} aria-haspopup="dialog" onClick={() => onAdd({ model: true, of: model })}>Add a seller</Button>}
         {unseen.length > 0 && <Button kind="quiet" aria-pressed={all} onClick={() => setAll(!all)}>{all ? 'Leave out hidden ones' : `Show ${unseen.length} hidden`}</Button>}
       </div>
-      {said.map(({ provider, model: id, name, market }) => <Row key={`${provider}/${id}`} title={`You said what “${id}” of ${market ?? name} is`}>
+      {said.map(({ provider, model: id, name, from, market = from }) => <Row key={`${provider}/${id}`} title={`You said what “${id}” of ${market ?? name} is`}>
         <Act busy={busy !== undefined} onClick={() => send('same', { provider, model: id, id: '' })}>Take it back</Act></Row>)}
     </Group>
     {dialog?.its && <PriceDialog provider={dialog.provider} model={dialog.its} source={source} onClose={() => setDialog(undefined)} />}

@@ -28,7 +28,7 @@ function AddressDialog({ provider, place, source, onClose }) {
     <form onSubmit={save}><Field label="Address" value={address} onChange={setAddress} placeholder="https://claude.example.com" inputMode="url" autoComplete="off" spellCheck={false} data-modal-autofocus="" /><button type="submit" hidden /></form>
     <fieldset className="hui-pv-asked"><legend>Models asked there</legend>
       {all.map(({ id, name }) => <label key={id} className="hui-pv-found"><input type="checkbox" checked={on.has(id)} onChange={() => turn(id)} /><span className="hui-pv-name">{name}</span></label>)}</fieldset>
-    <p className="hui-kit-hint">Hookah asks one of them for a word there, which shows the format. Your key for {provider.name} is sent to this address too. For a service with another key, add another provider.</p>
+    <p className="hui-kit-hint">Hookah asks one of them for a word there, which shows the format. {provider.keys?.list.length > 1 ? `The keys of ${provider.name} that are for these models are` : `Your key for ${provider.name} is`} sent to this address too. For another service, add another provider.</p>
   </Dialog>
 }
 

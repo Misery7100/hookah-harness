@@ -12,7 +12,7 @@ import { readList, readScores } from './list.js'
 import { callOf, eventsAfter, subagentAddress } from '../../projects/host/common.js'
 import { foldUsage, usageCost } from '../../projects/host/store.js'
 import { LANES, USUAL, registerLanes, startOf } from './lanes.js'
-import { FIRST, checkKey, keySellers, keysOf, ofFirst, routePrices, sellerOf, usualKey } from './keys.js'
+import { FIRST, checkKey, isKey, keySellers, keysOf, ofFirst, pricedAs, routePrice, routePrices, sellerOf, usualKey } from './keys.js'
 import { MARKETS, dollarsFrom, marketsOf, offAt, profileOf, profilesOf } from './markets.js'
 import { findEfforts, hasModel, plainError } from './efforts.js'
 import { askTyped, lookFor, nameOf as formatName, openFormats, othersOf, partOf, placesOf, readPublished, recordOf, saidNo, suited, withPart } from './formats.js'
@@ -222,8 +222,11 @@ export function apply(ctx, config = {}) {
     const keys = keysNow(provider, profile), { routes = {}, models: sold = {} } = sellsNow(provider, profile) ?? {}, ids = profile.models.map(({ id }) => id)
     const line = ({ id = '', name = FIRST, ref, route, models: of }) => ({ id, name, ...route !== undefined && { route }, models: of, ...keyring.missing.has(ref) && { missing: true } })
     // Of the routes only those that have a model of this provider.
-    const open = Object.entries(routes).map(([id, { factor, says }]) => ({ id, factor, ...says && { says }, models: ids.filter((model) => sold[model]?.on.includes(id)) })).filter(({ models }) => models.length > 0)
-    return { list: [line({ ...keys.first, models: ofFirst(keys, ids) }), ...keys.more.map((one) => line({ ...one, models: ids.filter((id) => one.models.includes(id)) }))], routes: open.sort((a, b) => a.factor - b.factor), unsold: ids.filter((id) => sold[id] === undefined) }
+    const open = Object.entries(routes).map(([id, { factor, says }]) => ({ id, factor, ...says && { says }, models: ids.filter((model) => sold[model]?.on.includes(id)) })).filter(({ models }) => models.length > 0).map((one) => ({ ...one, prices: Object.fromEntries(one.models.map((model) => [model, routePrice(sellsNow(provider, profile), one.id, model)])) }))
+    // What each further key's models cost, and would without what the owner typed, for the dialog of a price.
+    const given = ids.filter((id) => keys.first?.models?.includes(id) ?? true), rest = ofFirst(keys, ids).filter((id) => !given.includes(id))
+    const { own } = store.read(), known = lists(), prices = Object.fromEntries(keys.more.flatMap((one) => ids.filter((id) => one.models.includes(id)).map((id) => [pricedAs(id, sellerOf(one)), { price: keyPrice(known, own, provider, id, sellerOf(one)), list: keyPrice(known, own.filter(({ model }) => model !== pricedAs(id, sellerOf(one))), provider, id, sellerOf(one)) }])))
+    return { prices, list: [{ ...line({ ...keys.first, models: given }), ...rest.length > 0 && { also: rest } }, ...keys.more.map((one) => line({ ...one, models: ids.filter((id) => one.models.includes(id)) }))], routes: open.sort((a, b) => a.factor - b.factor), unsold: ids.filter((id) => sold[id] === undefined) }
   }
 
   // ---- prices ----
@@ -262,8 +265,11 @@ export function apply(ctx, config = {}) {
   const limits = () => { const { limits: { night, work, ...numbers } } = store.read(); return { ...LIMITS, ...numbers, night: { ...LIMITS.night, ...night }, work: { ...LIMITS.work, ...work } } }
   /** Whether a seller says it keeps no prompts, where the owner asks for that. Only sellers inside a market say it. */
   const silent = ({ keeps }) => !limits().keeps || keeps === false
-  /** The models with the sellers a lane may take (0177 row 8). */
-  const forLanes = () => models.filter(({ hidden }) => !hidden).map((model) => ({ ...model, all: model.sellers, sellers: model.sellers.filter((seller) => seller.used && !seller.forbidden && seller.price !== undefined && silent(seller)) })).filter(({ sellers }) => sellers.length > 0)
+  const may = (seller) => seller.used && !seller.forbidden, inLanes = (seller) => may(seller) && seller.price !== undefined && silent(seller)
+  /** The models with the sellers a lane may take, and with `single`, those inside a provider a session can have alone: the owner's own keys without a price and a promise too. */
+  const shown = () => models.filter(({ hidden }) => !hidden).map((model) => ({ ...model, all: model.sellers, sellers: model.sellers.filter(inLanes), single: model.sellers.filter((seller) => seller.seller !== undefined && (isKey(seller.seller) ? may(seller) : inLanes(seller))) }))
+  /** Those a lane has somebody for (0177 row 8). */
+  const forLanes = () => shown().filter(({ sellers }) => sellers.length > 0)
   /** Every provider's model that is one of the lanes', as `provider/model`: the menu has it once. */
   const ofLanes = () => Object.fromEntries(forLanes().flatMap(({ id, all }) => all.map(({ provider, model }) => [`${provider}/${model}`, id])))
   /** What dsh says of a provider's model: the levels of thinking it takes there. */
@@ -275,7 +281,7 @@ export function apply(ctx, config = {}) {
     const all = await catalog()
     const groups = await Promise.all(all.map(async (group) => ({ ...group, name: nameOf(group), models: await Promise.all(group.models.map(async (model) => { const efforts = await effortsOf(group.id, model.id); return { ...model, ...efforts && { efforts } } })) })))
     // Read only now: what the owner changed while dsh was asked counts.
-    const { own, same, off, unseen, hidden } = store.read(), known = () => JSON.stringify(forLanes().map(({ id, name, sellers }) => [id, name, sellers.map(({ key, efforts }) => [key, efforts])]))
+    const { own, same, off, unseen, hidden } = store.read(), known = () => JSON.stringify(shown().map(({ id, name, sellers, single }) => [id, name, ...[sellers, single].map((all) => all.map(({ key, name, efforts }) => [key, name, efforts]))]))
     models = modelsOf({ groups, lists: lists(), offers: list.read().offers?.value, keys: keyring.sellers, kept: { own, same, off, unseen }, learned: learn(work.steps()) }).map((model) => ({ ...model, ...hidden.includes(model.id) && { hidden: true }, lanes: Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, choice.first({ ...model, all: model.sellers, sellers: model.sellers.filter(silent) }, kind)])) }))
     // Against what dsh was told last: a limit that leaves sellers out counts before this runs.
     const now = known()
@@ -354,8 +360,18 @@ export function apply(ctx, config = {}) {
     const { efforts: levels, why } = await findEfforts({ baseURL, api, ...placeOf(provider, model), key, model }, fetch)
     return levels ? { efforts: levels, entry: effortEntry(levels, 'none') } : { why }
   }
-  /** Whether a place of a provider answers now, in one word of its first model. */
-  async function ping({ provider, place }) {
+  /** Whether a place of a provider answers now, or one of its keys, in one word of its first model. */
+  async function ping({ provider, place, key: id }) {
+    if (id !== undefined) {
+      const profile = addressOf(provider), keys = keysNow(provider, profile), one = keys.more.find((one) => one.id === id), ids = profile.models.map((one) => one.id)
+      if (id !== '' && one === undefined) throw new Error('This key is not known now')
+      const [model] = one ? ids.filter((id) => one.models.includes(id)) : ofFirst(keys, ids), secret = await secretOf(one ? { apiKeyEnv: one.ref } : profile)
+      unmoved(provider, profile)
+      if (model === undefined) throw new Error('It is for none of the models')
+      if (secret === undefined) throw new Error('dsh does not have this key here')
+      const { api, baseURL } = placeOf(provider, model) ?? profile, { has, why } = await hasModel({ api, baseURL, key: secret, model, headers: profile.headers }, fetch)
+      return has ? {} : { why }
+    }
     // The models that differ in the level alone stand in the row of the settings' format.
     const { profile, key } = await keyed(provider), one = placesOf(...formatsNow(provider, profile)).find(({ id, quiet, models }) => (id === place || (quiet && place === '')) && models.length > 0)
     if (one === undefined) throw new Error('No model is asked there')
@@ -414,7 +430,7 @@ export function apply(ctx, config = {}) {
     }
     lanes = registerLanes(ctx, {
       formats,
-      models: forLanes, pick, next: choice.next, failed: choice.failed, note, ready: Promise.race([start(), new Promise((go) => { late = setTimeout(go, 20_000); late.unref?.() })]),
+      models: forLanes, every: shown, pick, next: choice.next, failed: choice.failed, note, ready: Promise.race([start(), new Promise((go) => { late = setTimeout(go, 20_000); late.unref?.() })]),
       record: (step, options, seller, inside) => {
         const { provider, model } = options, who = (seller?.provider === provider ? seller.seller : undefined) ?? inside, name = `${provider}/${model}@${who}`
         if (!seller?.trial) choice.served(options, seller ?? { provider, key: keyOf({ provider, model, seller: who }), plan: isPlan(provider) })
@@ -470,7 +486,8 @@ export function apply(ctx, config = {}) {
   }
 
   const change = (part) => store.write({ ...store.read(), ...part })
-  const setOwn = (entry) => change({ own: [...store.read().own.filter((one) => one.provider !== entry.provider || one.model !== entry.model), entry] })
+  /** One that says neither a price nor hours takes back what was typed. */
+  const setOwn = (entry) => change({ own: [...store.read().own.filter((one) => one.provider !== entry.provider || one.model !== entry.model), ...entry.miss !== undefined || entry.hours !== '' ? [entry] : []] })
 
   ctx.provide('hookahProviders', {
     prices: toldPrices,
@@ -738,7 +755,10 @@ export function apply(ctx, config = {}) {
     async key({ provider, id, name, models: wanted, route, secret }) {
       const profile = addressOf(provider), typed = typeof secret === 'string' ? secret.trim() : ''
       if (!mayHaveKeys(profile)) throw new Error('This provider chooses its sellers by rules and needs no further key')
-      const said = checkKey({ name, models: wanted, route }, profile, sellsNow(provider, profile)), first = id === ''
+      // With a secret alone the key stays what it was, also where its route or its models are gone.
+      const kept = name === undefined && id ? keysNow(provider, profile).more.find((one) => one.id === id) : undefined
+      const said = kept ? { name: kept.name, models: kept.models, ...kept.route !== undefined && { route: kept.route } } : checkKey({ name, models: wanted, route }, profile, sellsNow(provider, profile)), first = id === ''
+      const asked = profile.models.find((one) => said.models.includes(one.id))?.id
       if (!sound(typed) || typed.length > 1000) throw new Error('The key has characters that cannot be sent')
       if (id === undefined && typed === '') throw new Error('Paste the key')
       if (first && typed !== '') throw new Error("The first key is changed in the provider's settings")
@@ -752,9 +772,10 @@ export function apply(ctx, config = {}) {
       }
       const { old } = current(), fresh = id || randomUUID().slice(0, 8), ref = old?.ref ?? `HOOKAH_KEY_${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${fresh.toUpperCase()}`
       if (typed !== '') {
+        if (asked === undefined) throw new Error('It is for none of the models now. Choose them first')
         // One word of its first model says whether the key is taken. A busy server says nothing against it.
-        const { api, baseURL } = placeOf(provider, said.models[0]) ?? profile, { has, why, unsure } = await hasModel({ api, baseURL, key: typed, model: said.models[0], headers: profile.headers }, fetch)
-        if (!has && unsure !== 'busy') throw new Error(`${why}, asked for ${said.models[0]}`)
+        const { api, baseURL } = placeOf(provider, asked) ?? profile, { has, why, unsure } = await hasModel({ api, baseURL, key: typed, model: asked, headers: profile.headers }, fetch)
+        if (!has && unsure !== 'busy') throw new Error(`${why}, asked for ${asked}`)
         unmoved(provider, profile)
         current()
       }
@@ -851,7 +872,7 @@ export function apply(ctx, config = {}) {
       const sessionId = query.get('session')
       if (!sessionId) throw new Error('Say which session')
       const kind = kindOf({ sessionId })
-      return { kind, usual: choice.wayOf(USUAL, kind), ...choice.of(sessionId), sold: ofLanes(), names: Object.fromEntries(forLanes().flatMap(({ sellers }) => sellers.filter(({ seller }) => seller !== undefined).map(({ provider, model, seller, name }) => [`${provider}/${model}@${seller}`, name]))) }
+      return { kind, usual: choice.wayOf(USUAL, kind), ...choice.of(sessionId), sold: ofLanes(), names: Object.fromEntries(shown().flatMap(({ single }) => single.map(({ provider, model, seller, name }) => [`${provider}/${model}@${seller}`, name]))) }
     })
     // Questions of the page that change nothing; the key somebody types stays out of every answer and error.
     const answer = (path, act) => ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: `/hookah/providers/${path}`, auth: 'required', handler: route('POST', act, 1_000_000, (given) => given) }), `hookah-providers: ${path} route`)

@@ -127,7 +127,10 @@ export const priceOf = (lists, own, provider, model) => withWrite(readPrice(list
 export function keyPrice(lists, own, provider, model, seller) {
   if (seller === undefined) return priceOf(lists, own, provider, model)
   const name = pricedAs(model, seller), typed = own.find((one) => one.provider === provider && one.model === name), route = lists.routes?.[provider]?.[name]
-  return priceOf({ ...lists, routes: route && { [provider]: { [model]: route } } }, typed ? [{ ...typed, model }] : route ? [] : own, provider, model)
+  const usual = route ? undefined : own.find((one) => one.provider === provider && one.model === model)
+  const price = priceOf({ ...lists, routes: route && { [provider]: { [model]: route } } }, usual || typed ? [{ ...usual, ...typed, provider, model }] : [], provider, model)
+  // What was typed for the provider is not typed for this key: it goes on following it.
+  return price?.source.kind === 'own' && typed?.miss === undefined ? { ...price, source: { kind: 'usual' } } : price
 }
 function readPrice(lists, own, provider, model) {
   const said = own.find((one) => one.provider === provider && one.model === model)

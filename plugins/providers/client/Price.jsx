@@ -8,11 +8,14 @@ const text = n => n === undefined ? '' : String(n)
 /** An empty field goes as null, for the server half to say what is missing. */
 const number = value => value.trim() === '' ? null : Number(value.replace(',', '.'))
 
-/** The price and the hours of a model at one provider: the list's, or the owner's own. */
+/** Whether the hours of a price are somebody else's, and not typed for this very model. */
+const follows = price => Boolean(price?.hoursFrom) || price?.source.kind === 'usual'
+
+/** The price and the hours of a model at one provider, or with one of its keys: the list's, or the owner's own. `model.at` is the name of that key's seller. */
 export function PriceDialog({ provider, model, source, onClose }) {
   const { price, list } = model, start = price ?? list
   const [own, setOwn] = useState(price?.source.kind === 'own' || list === undefined), [state, send] = useSend(source), name = useId()
-  const [form, setForm] = useState({ miss: text(start?.miss), hit: text(start?.hit), output: text(start?.output), hours: price?.hoursFrom ? '' : price?.hours ?? '', peakFactor: text(price?.hoursFrom ? 1 : price?.peakFactor ?? 1) })
+  const [form, setForm] = useState({ miss: text(start?.miss), hit: text(start?.hit), output: text(start?.output), hours: follows(price) ? '' : price?.hours ?? '', peakFactor: text(follows(price) ? 1 : price?.peakFactor ?? 1) })
   const field = (key, label, rest) => <Field label={label} value={form[key]} onChange={value => setForm({ ...form, [key]: value })} {...rest} />
   const save = async () => {
     const numbers = own && { miss: number(form.miss), hit: number(form.hit), output: number(form.output) }
@@ -21,14 +24,14 @@ export function PriceDialog({ provider, model, source, onClose }) {
   // An own price takes the hours along where they can be seen and changed; back at the list they are its own again.
   const choose = value => {
     setOwn(value)
-    if (list?.hoursFrom && (!value || price?.hoursFrom) && form.hours === (value ? '' : list.hours)) setForm({ ...form, hours: value ? list.hours : '', peakFactor: text(value ? list.peakFactor : 1) })
+    if (follows(list) && (!value || follows(price)) && form.hours === (value ? '' : list.hours)) setForm({ ...form, hours: value ? list.hours : '', peakFactor: text(value ? list.peakFactor : 1) })
   }
   const radio = (value, title, hint) => <label className="hui-pv-radio">
     <input type="radio" name={name} checked={own === value} onChange={() => choose(value)} />
     <span>{title}<span className="hui-kit-hint">{hint}</span></span></label>
-  return <Dialog title={`Price of ${model.name} at ${provider.name}`} close="Close" onClose={onClose} footer={<Footer state={state} idle="Save" busy="Saving…" onClose={onClose} onSubmit={save} />}>
+  return <Dialog title={`Price of ${model.name} at ${model.at ?? provider.name}`} close="Close" onClose={onClose} footer={<Footer state={state} idle="Save" busy="Saving…" onClose={onClose} onSubmit={save} />}>
     <div role="radiogroup" aria-label="Which price counts">
-      {list === undefined ? radio(false, 'No price', 'No list has this model, so what it spends is not counted') : radio(false, 'List price, kept up to date', `${from(list)}: ${priceLine(list)}`)}
+      {list === undefined ? radio(false, 'No price', 'No list has this model, so what it spends is not counted') : radio(false, list.source.kind === 'usual' ? 'The price of its provider' : 'List price, kept up to date', `${from(list)}: ${priceLine(list)}`)}
       {radio(true, 'My own price', 'Stays as you typed it')}
     </div>
     {own && <div className="hui-pv-three">{[['miss', 'Input'], ['hit', 'Cached'], ['output', 'Output']].map(([key, label]) =>

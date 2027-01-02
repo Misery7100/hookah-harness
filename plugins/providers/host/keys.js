@@ -19,7 +19,7 @@ export const ofFirst = ({ first, more }, models) => models.filter((id) => first?
 export const usualKey = (keys, model) => ofFirst(keys, [model]).length > 0 ? undefined : keys.more.find(({ models }) => models.includes(model))
 
 /** What a model costs with a key of this route, where the provider publishes both; undefined where it does not. */
-function routePrice(sells, route, model) {
+export function routePrice(sells, route, model) {
   const factor = route !== undefined && Object.hasOwn(sells?.routes ?? {}, route) ? sells.routes[route].factor : undefined
   const list = Object.hasOwn(sells?.models ?? {}, model) ? sells.models[model] : undefined
   if (factor === undefined || !list?.on.includes(route)) return undefined
@@ -34,13 +34,13 @@ export const pricedAs = (model, seller) => seller === undefined ? model : `${mod
 export const routePrices = (keys, models, sells) => Object.fromEntries([[undefined, keys.first?.route, ofFirst(keys, models)], ...keys.more.map((one) => [sellerOf(one), one.route, models.filter((id) => one.models.includes(id))])]
   .flatMap(([seller, route, ids]) => ids.flatMap((model) => { const price = routePrice(sells, route, model); return price ? [[pricedAs(model, seller), price]] : [] })))
 
-/** Who sells the models of a provider with several keys: `{ [model]: [{ seller?, name }] }`, the first key without a `seller`; one whose secret this dsh does not have is `forbidden`. Undefined with one key, which is a single seller as ever. */
+/** Who sells the models of a provider with several keys: `{ [model]: [{ seller?, name, from }] }`, the first key without a `seller`; one whose secret this dsh does not have is `forbidden`. Undefined with one key, which is a single seller as ever. */
 export function keySellers(keys, models, provider) {
   if (keys.more.length === 0) return undefined
   const first = new Set(ofFirst(keys, models))
   return Object.fromEntries(models.map((model) => [model, [
-    ...first.has(model) ? [{ name: `${provider} · ${keys.first?.name ?? FIRST}` }] : [],
-    ...keys.more.filter((one) => one.models.includes(model)).map((one) => ({ seller: sellerOf(one), name: `${provider} · ${one.name}`, ...one.missing && { missing: true, forbidden: true } })),
+    ...first.has(model) ? [{ name: `${provider} · ${keys.first?.name ?? FIRST}`, from: provider }] : [],
+    ...keys.more.filter((one) => one.models.includes(model)).map((one) => ({ seller: sellerOf(one), name: `${provider} · ${one.name}`, from: provider, ...one.missing && { missing: true, forbidden: true } })),
   ]]))
 }
 

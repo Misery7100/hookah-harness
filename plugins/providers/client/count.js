@@ -16,7 +16,7 @@ export const stepText = ({ kinds }, kind) => kinds[kind].step === undefined ? 'â
 export const speedText = (seller, kind) => seller.kinds[kind].step === undefined ? 'Speed not known' : `${rateText(seller, kind)} tok/s Â· ${seconds(seller.kinds[kind].step)}`
 
 /** The sellers a session can have as its only one, the cheapest first. Inside a market only those a lane may take have a name in dsh; a provider of the owner's own is theirs to choose, without a price and a promise too. */
-export const soloSellers = ({ sellers }, kind, keeps) => { const cost = one => one.plan ? 0 : one.kinds[kind].cost ?? Number.MAX_VALUE; return sellers.filter(one => one.used && !one.forbidden && (one.seller === undefined || (one.price !== undefined && (!keeps || one.keeps === false)))).toSorted((a, b) => cost(a) - cost(b)) }
+export const soloSellers = ({ sellers }, kind, keeps) => { const cost = one => one.plan ? 0 : one.kinds[kind].cost ?? Number.MAX_VALUE; return sellers.filter(one => one.used && !one.forbidden && (one.seller === undefined || one.from !== undefined || (one.price !== undefined && (!keeps || one.keeps === false)))).toSorted((a, b) => cost(a) - cost(b)) }
 /** The seller a lane would take now, or undefined. */
 export const picked = ({ sellers, lanes }, kind, lane) => sellers.find(({ key }) => key === lanes[kind][lane])
 export const lanesOf = ({ lanes }, kind, key) => [['fast', 'Fast'], ['cheap', 'Cheap']].filter(([lane]) => lanes[kind][lane] === key).map(([, label]) => label)
@@ -39,8 +39,9 @@ export function turnLine({ turn }, now = Date.now()) {
   return part < 1 ? { text: `${part === .5 ? 'Half price' : partly(part)}${until}`, less: true } : { text: `Full price${until}, then ${partly(then)}` }
 }
 /** What is good to know about a seller, behind its info icon; empty for most. */
-export const sellerFacts = (model, { name, market, plan, price, forbidden, efforts }) => [
-  forbidden && 'Your key does not allow it.',
+export const sellerFacts = (model, { name, market, plan, price, forbidden, missing, efforts }) => [
+  missing ? 'dsh does not have this key here, so nobody can use it.' : forbidden && 'Your key does not allow it.',
+  price?.source?.kind === 'route' && `The list price with the ${price.source.name} route of this key.`,
   market && `Through ${market}. The prices include its fee.`,
   plan && 'You pay it by the month. The prices are what it would cost elsewhere.',
   !plan && borrowed(price) && `${name} names no price. This is the middle one of the other sellers.`,

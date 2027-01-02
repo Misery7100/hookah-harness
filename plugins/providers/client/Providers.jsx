@@ -7,6 +7,7 @@ import { count, money } from './count.js'
 import { keyRefOf, removeProvider, replaceKey } from './dsh.js'
 import { Act, Footer, useSend } from './form.jsx'
 import { Formats } from './Formats.jsx'
+import { Keys } from './Keys.jsx'
 import { useRun } from './run.js'
 import { about, ago, amount, low, parts } from './say.js'
 
@@ -57,13 +58,13 @@ function KeyDialog({ name, row: given, dsh, source, onClose }) {
   </Dialog>
 }
 
-function RemoveDialog({ name, row: given, dsh, source, onClose }) {
-  const [row] = useState(given), [state, run] = useRun()
+function RemoveDialog({ name, row: given, more: others, dsh, source, onClose }) {
+  const [[row, more]] = useState([given, others]), own = row.apiKeyEnv === keyRefOf(row.entry.provider), [state, run] = useRun()
   const remove = async () => { if (await run('remove', async () => { await removeProvider(dsh, row); await source.load(); await source.facts.load() })) onClose() }
   return <Dialog title={`Remove ${name}?`} close="Close" onClose={onClose} footer={<>
     {state.error && <Failed>{state.error}</Failed>}<Act busy={state.busy !== undefined} onClick={onClose}>Cancel</Act>
     <Act kind="main" danger busy={state.busy !== undefined} onClick={remove}>{state.busy ? 'Removing…' : 'Remove'}</Act></>}>
-    <p>Its models leave the model menu{row.apiKeyEnv === keyRefOf(row.entry.provider) ? ', and dsh forgets its key' : ''}. A session that uses one of them needs another model to go on.</p>
+    <p>Its models leave the model menu{own || more > 0 ? `, and dsh forgets its ${!own ? 'further ' : ''}${Number(own) + more > 1 ? 'keys' : 'key'}` : ''}. A session that uses one of them needs another model to go on.</p>
   </Dialog>
 }
 
@@ -80,8 +81,10 @@ function Provider({ provider, source, dsh, row, facts, can, advanced, onShow }) 
   // The button that was pressed goes away with what it did, so the line takes the keyboard.
   const connect = () => setDialog(CONNECT), closed = done => { setDialog(undefined); if (done) line.current?.focus() }
   const keyed = row?.credential?.configured === true
-  const paid = facts.paid?.[provider.id], blank = !provider.plan && provider.models.length > 0 && provider.models.every(one => one.price === undefined)
-  const line2 = [about(provider), provider.models.length > 0 && count(provider.models.length, 'model')].filter(Boolean).join(' · ')
+  const paid = facts.paid?.[provider.id], blank = !provider.plan && provider.models.length > 0 && provider.models.every(one => one.price === undefined) && !Object.values(provider.keys?.prices ?? {}).some(one => one.price)
+  const line2 = [about(provider), provider.models.length > 0 && count(provider.models.length, 'model'), provider.keys?.list.length > 1 && `${provider.keys.list.length} keys`].filter(Boolean).join(' · ')
+  const key = row && row.entry.provider !== 'deepseek-account' && <Row title="Key" hint={[keyed ? `Kept by dsh${provider.formats?.places.length > 1 ? ', one for all formats' : ''}` : 'None yet', allows(facts, provider.id)].filter(Boolean).join('. ')}>
+    {can && row.credential?.writable !== false && <Button aria-haspopup="dialog" onClick={() => setDialog(KEY)}>{keyed ? 'Replace…' : 'Add…'}</Button>}</Row>
   return <li>
     <button ref={line} type="button" className="hui-pv-line" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
       <span className="hui-pv-name">{provider.name}<span className="hui-kit-hint" data-bad={blank || left.error || left.state === 'signed-out' ? '' : undefined}>{blank ? 'No prices known, so lanes leave it out. Set them under Models' : line2}</span></span>
@@ -91,8 +94,7 @@ function Provider({ provider, source, dsh, row, facts, can, advanced, onShow }) 
     {open && <div id={id} className="hui-pv-open">
       {more.length > 0 && <p className="hui-kit-hint">{more.join(' · ')}</p>}
       {provider.models.length > 0 && <Row title="Models" hint={provider.plan ? `${provider.models.length} in the plan. Spend is counted at their prices.` : count(provider.models.length, 'model')}><Button aria-label={`Show the models of ${provider.name}`} onClick={() => onShow(provider.id)}>Show</Button></Row>}
-      {row && row.entry.provider !== 'deepseek-account' && <Row title="Key" hint={[keyed ? `Kept by dsh${provider.formats?.places.length > 1 ? ', one for all formats' : ''}` : 'None yet', allows(facts, provider.id)].filter(Boolean).join('. ')}>
-        {can && row.credential?.writable !== false && <Button aria-haspopup="dialog" onClick={() => setDialog(KEY)}>{keyed ? 'Replace…' : 'Add…'}</Button>}</Row>}
+      {row && provider.keys && (keyed || provider.keys.list.length > 1) ? <Keys provider={provider} keyed={keyed} source={source} can={can} single={key} onReplace={row.credential.writable === false ? undefined : () => setDialog(KEY)} onGone={() => line.current?.focus()} /> : key}
       {row && provider.formats && <Formats provider={provider} source={source} dsh={dsh} row={row} can={can} advanced={advanced} onGone={() => line.current?.focus()} />}
       {paid > 0 && <Row title="What you paid in 7 days" hint="Counted from its calls, at today's prices"><span className="hui-pv-said">{money(paid)}</span></Row>}
       <div className="hui-pv-acts">
@@ -109,7 +111,7 @@ function Provider({ provider, source, dsh, row, facts, can, advanced, onShow }) 
     </div>}
     {dialog === RENAME && <NameDialog provider={provider} source={source} onClose={() => setDialog(undefined)} />}
     {dialog === KEY && <KeyDialog name={provider.name} row={row} dsh={dsh} source={source} onClose={() => setDialog(undefined)} />}
-    {dialog === REMOVE && <RemoveDialog name={provider.name} row={row} dsh={dsh} source={source} onClose={() => setDialog(undefined)} />}
+    {dialog === REMOVE && <RemoveDialog more={(provider.keys?.list.length ?? 1) - 1} name={provider.name} row={row} dsh={dsh} source={source} onClose={() => setDialog(undefined)} />}
     {dialog === CONNECT && <ConnectDialog provider={provider.id} source={source} onClose={closed} />}
   </li>
 }
